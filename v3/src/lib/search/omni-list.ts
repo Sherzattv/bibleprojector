@@ -10,8 +10,8 @@ export type OmniOption =
   | { kind: 'song'; index: number }
 
 /**
- * Порядок опций — тот же, что на экране: точная ссылка, песни с подходящим
- * названием (первые titleCount из songCount), стихи, остальные песни.
+ * Порядок опций — тот же, что на экране: точная ссылка, лучшие песни по
+ * названию (первые titleCount из songCount), стихи, остальные песни.
  */
 export function buildOptions(
   hasRef: boolean,

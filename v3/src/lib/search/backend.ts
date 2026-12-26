@@ -19,7 +19,7 @@ export type BackendResponse =
       type: 'results'
       query: string
       songs: SongRow[]
-      /** Сколько первых песен подошли по названию или номеру */
+      /** Сколько первых песен (по названию или номеру) идут выше стихов */
       titleCount: number
       verses: VerseHit[]
       verseIndexReady: boolean
