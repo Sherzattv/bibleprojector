@@ -39,7 +39,7 @@
 <div class="relative {wrapperClass}" use:dismissable={{ open, close }}>
   {@render trigger({ open, toggle })}
   {#if open}
-    <div role="group" aria-label={label} class="absolute z-50 {position} {popoverSurface} {panelClass}">
+    <div role="group" aria-label={label} data-holds-keys class="absolute z-50 {position} {popoverSurface} {panelClass}">
       {@render children({ close })}
     </div>
   {/if}

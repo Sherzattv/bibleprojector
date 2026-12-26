@@ -23,7 +23,7 @@
   import { layout } from './lib/ui/layout.svelte'
   import { PANEL_RAIL } from './lib/ui/panel-size'
   import { fitPanelsToWindow } from './lib/ui/fit-panels'
-  import { resolveHotkey } from './lib/ui/hotkeys'
+  import { OVERLAY_SELECTOR, resolveHotkey } from './lib/ui/hotkeys'
 
   /**
    * Пульт оператора: шапка, библиотека, превью и эфир, порядок служения.
@@ -67,16 +67,29 @@
     else layout.toggleSetlist()
   }
 
+  // Как оператор пришёл на элемент в фокусе: кликом или клавишей Tab
+  let pointerFocus = false
+
+  // Слушаем на погружении: после клика кнопка ещё в фокусе, и клавиша должна
+  // достаться пульту раньше её собственных обработчиков
   function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Tab') pointerFocus = false
     const action = resolveHotkey({
       code: e.code,
       key: e.key,
       ctrlKey: e.ctrlKey,
       metaKey: e.metaKey,
       target: e.target instanceof Element ? e.target : null,
+      pointerFocus,
+      overlayOpen: document.querySelector(OVERLAY_SELECTOR) !== null,
     })
     if (!action) return
-    if (action === 'go' || action === 'focus-search') e.preventDefault()
+    if (action !== 'focus-search' && document.activeElement instanceof HTMLElement) {
+      // Нажатая мышью кнопка своё отработала — дальше клавиши идут пульту
+      document.activeElement.blur()
+      e.stopPropagation()
+    }
+    if (action !== 'blackout' && action !== 'clear') e.preventDefault()
     if (action === 'focus-search') omnibox?.focus()
     else if (action === 'go') commands.go()
     else if (action === 'next') commands.next()
@@ -86,7 +99,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydowncapture={onKeydown} onpointerdowncapture={() => (pointerFocus = true)} />
 
 <div class="app-shell grid h-screen grid-rows-[48px_1fr]">
   <!-- Верхняя панель -->

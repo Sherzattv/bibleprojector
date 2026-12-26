@@ -17,7 +17,7 @@ beforeEach(() => {
   show.subtitle = ''
   show.slides = []
   show.previewIdx = 0
-  show.liveIdx = -1
+  show.clear()
   show.blackout = false
   show.verseCtx = null
   ui.clearNotice()
@@ -200,7 +200,7 @@ describe('commands.go × подсветка строки в песне', () => {
       { label: 'Припев', text: 'Четыре', reference: 'Песня · Припев' },
     ]
     show.previewIdx = 0
-    show.liveIdx = -1
+    show.clear()
   }
 
   it('подсветка выключена — GO листает слайды, как раньше', () => {

@@ -30,6 +30,15 @@ describe('dismissable: панель закрывается кликом мимо
     a.destroy()
   })
 
+  it('фокус ушёл из панели — закрывается, внутри панели — нет', () => {
+    const a = dismissable(wrap, { open: true, close: () => closed++ })
+    inside.focus()
+    expect(closed).toBe(0)
+    outside.focus()
+    expect(closed).toBe(1)
+    a.destroy()
+  })
+
   it('закрытая панель на клики не реагирует', () => {
     const a = dismissable(wrap, { open: false, close: () => closed++ })
     pointer(outside)

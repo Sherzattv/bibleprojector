@@ -1,5 +1,7 @@
 /**
- * Выпадающая панель закрывается кликом мимо неё и клавишей Esc.
+ * Выпадающая панель закрывается кликом мимо неё, клавишей Esc и когда фокус
+ * уходит в другое место (Tab, Ctrl+K): забытая открытая панель держала бы
+ * клавиши эфира у себя.
  *
  * Вешается на обёртку, где лежат и кнопка, и сама панель: клик по кнопке
  * внутри — не «мимо», её собственный onclick переключит панель как раньше.
@@ -14,7 +16,7 @@ export interface DismissParams {
 export function dismissable(node: HTMLElement, params: DismissParams) {
   let current = params
 
-  const onPointer = (e: PointerEvent) => {
+  const onOutside = (e: Event) => {
     if (!current.open) return
     if (e.target instanceof Node && node.contains(e.target)) return
     current.close()
@@ -26,7 +28,8 @@ export function dismissable(node: HTMLElement, params: DismissParams) {
   }
 
   // Захват: клик по другой кнопке пульта сначала закроет панель, потом сработает сам
-  document.addEventListener('pointerdown', onPointer, true)
+  document.addEventListener('pointerdown', onOutside, true)
+  document.addEventListener('focusin', onOutside, true)
   document.addEventListener('keydown', onKey, true)
 
   return {
@@ -34,7 +37,8 @@ export function dismissable(node: HTMLElement, params: DismissParams) {
       current = next
     },
     destroy() {
-      document.removeEventListener('pointerdown', onPointer, true)
+      document.removeEventListener('pointerdown', onOutside, true)
+      document.removeEventListener('focusin', onOutside, true)
       document.removeEventListener('keydown', onKey, true)
     },
   }

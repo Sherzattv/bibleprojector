@@ -38,7 +38,7 @@
   })
   // Подсветка строки видна и в карточке эфира — оператор знает, где зал
   const line = $derived(
-    isLive && projSettings.lineHighlight && show.kind === 'song' ? show.liveLine : undefined,
+    isLive && projSettings.lineHighlight && show.liveKind === 'song' ? show.liveLine : undefined,
   )
 
   let editing = $state(false)

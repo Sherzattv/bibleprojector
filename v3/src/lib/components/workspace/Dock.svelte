@@ -49,7 +49,7 @@
     <SquareSlash size={13} />Blackout <kbd class={kbd}>B</kbd>
   </button>
   <ServiceScreenPanel buttonClass={btn} />
-  <button class={btn} onclick={() => commands.clearLive()} disabled={show.liveIdx < 0}>
+  <button class={btn} onclick={() => commands.clearLive()} disabled={!show.liveSlide}>
     <X size={13} />Очистить <kbd class={kbd}>Esc</kbd>
   </button>
 

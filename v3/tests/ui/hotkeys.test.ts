@@ -116,3 +116,50 @@ describe('resolveHotkey — глобальные хоткеи', () => {
     expect(resolveHotkey({ key: 'x', target: body() })).toBeNull()
   })
 })
+
+describe('resolveHotkey — после клика мышью', () => {
+  const clicked = (tag: string) => ({ target: el(tag), pointerFocus: true })
+
+  it('кнопка в фокусе от клика клавиши не держит', () => {
+    expect(resolveHotkey({ code: 'Space', key: ' ', ...clicked('button') })).toBe('go')
+    expect(resolveHotkey({ key: 'ArrowRight', ...clicked('button') })).toBe('next')
+    expect(resolveHotkey({ key: 'ArrowUp', ...clicked('button') })).toBe('prev')
+    expect(resolveHotkey({ key: 'b', ...clicked('button') })).toBe('blackout')
+    expect(resolveHotkey({ key: 'Escape', ...clicked('button') })).toBe('clear')
+  })
+
+  it('поле, список и ползунок держат клавиши и после клика', () => {
+    for (const tag of ['input', 'textarea', 'select']) {
+      expect(resolveHotkey({ code: 'Space', key: ' ', ...clicked(tag) })).toBeNull()
+      expect(resolveHotkey({ key: 'ArrowRight', ...clicked(tag) })).toBeNull()
+    }
+    expect(
+      resolveHotkey({ code: 'Space', key: ' ', target: editable(), pointerFocus: true }),
+    ).toBeNull()
+  })
+
+  it('разделитель панелей: с Tab стрелки его, после клика — слайды', () => {
+    const separator = el('div')
+    separator.setAttribute('tabindex', '0')
+    expect(resolveHotkey({ key: 'ArrowRight', target: separator })).toBeNull()
+    expect(resolveHotkey({ key: 'ArrowRight', target: separator, pointerFocus: true })).toBe('next')
+  })
+})
+
+describe('resolveHotkey — открытая панель или диалог', () => {
+  it('ни одна клавиша эфира не срабатывает, где бы ни был фокус', () => {
+    for (const target of [document.body, el('button')]) {
+      const e = { target, pointerFocus: true, overlayOpen: true }
+      expect(resolveHotkey({ code: 'Space', key: ' ', ...e })).toBeNull()
+      expect(resolveHotkey({ key: 'ArrowRight', ...e })).toBeNull()
+      expect(resolveHotkey({ key: 'b', ...e })).toBeNull()
+      expect(resolveHotkey({ key: 'Escape', ...e })).toBeNull()
+    }
+  })
+
+  it('поиск по Ctrl+K доступен и отсюда', () => {
+    expect(
+      resolveHotkey({ key: 'k', ctrlKey: true, target: document.body, overlayOpen: true }),
+    ).toBe('focus-search')
+  })
+})

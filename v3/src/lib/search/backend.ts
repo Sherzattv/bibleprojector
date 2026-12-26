@@ -19,6 +19,8 @@ export type BackendResponse =
       type: 'results'
       query: string
       songs: SongRow[]
+      /** Сколько первых песен подошли по названию или номеру */
+      titleCount: number
       verses: VerseHit[]
       verseIndexReady: boolean
     }
@@ -47,7 +49,10 @@ export function createSearchBackend(): SearchBackend {
             seq: req.seq,
             type: 'results',
             query: req.query,
-            songs: songSearch ? songSearch.search(req.query, undefined, req.songLang) : [],
+            ...(songSearch?.searchByTitleFirst(req.query, undefined, req.songLang) ?? {
+              songs: [],
+              titleCount: 0,
+            }),
             verses: verseSearch.search(req.query, req.translation),
             verseIndexReady: verseSearch.has(req.translation),
           }

@@ -29,7 +29,7 @@ export function syncProjector(projector: ProjectorLink): void {
     projector.sendState(
       buildContent({
         blackout: show.blackout,
-        kind: show.kind,
+        kind: show.liveKind,
         liveSlide: show.liveSlide,
         line: projSettings.lineHighlight ? show.liveLine : undefined,
         service: serviceScreen.content(),

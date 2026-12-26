@@ -9,9 +9,10 @@
 
   let grid: HTMLElement | undefined
 
-  // Активный слайд всегда в кадре — оператор не теряет позицию при Space/стрелках
+  // Активный слайд всегда в кадре — оператор не теряет позицию при Space/стрелках.
+  // Только что открытый элемент показываем с выбранного места, а не с эфирного
   $effect(() => {
-    const idx = show.liveIdx >= 0 ? show.liveIdx : show.previewIdx
+    const idx = show.liveIdx >= 0 && !show.awaitingFirstGo ? show.liveIdx : show.previewIdx
     void show.previewIdx
     const el = grid?.children[idx] as HTMLElement | undefined
     el?.scrollIntoView({ block: 'nearest' })
@@ -25,7 +26,6 @@
     <button
       onclick={() => show.setPreview(i)}
       ondblclick={() => takeLive(i)}
-      onpointerup={(e) => (e.currentTarget as HTMLElement).blur()}
       class="relative aspect-[16/10] overflow-hidden rounded-md border bg-black text-left
              {onAir
         ? 'border-live'

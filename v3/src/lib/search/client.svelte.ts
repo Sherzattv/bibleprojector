@@ -14,6 +14,8 @@ export interface SearchTransport {
 
 export interface SearchResults {
   songs: SongRow[]
+  /** Сколько первых песен подошли по названию или номеру; нет — ни одной */
+  titleCount?: number
   verses: VerseHit[]
 }
 
@@ -21,6 +23,7 @@ interface ResultsMsg {
   type: 'results'
   seq: number
   songs: SongRow[]
+  titleCount?: number
   verses: VerseHit[]
   verseIndexReady: boolean
   query: string
@@ -96,7 +99,7 @@ export class SearchClient {
     if (m.type !== 'results') return
     // Запоздавшие ответы (не последний отправленный запрос) игнорируются
     if (m.seq !== this.lastSearchSeq) return
-    this.results = { songs: m.songs ?? [], verses: m.verses ?? [] }
+    this.results = { songs: m.songs ?? [], titleCount: m.titleCount, verses: m.verses ?? [] }
     this.indexing = !m.verseIndexReady && this.lastSearchQuery.trim().length >= 3
   }
 }

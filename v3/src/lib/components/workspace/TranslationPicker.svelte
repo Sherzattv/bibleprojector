@@ -101,6 +101,7 @@
       id="translation-listbox"
       role="listbox"
       aria-label="Перевод"
+      data-holds-keys
       class="absolute right-0 bottom-9 z-50 w-72 p-1.5 {popoverSurface}"
     >
       {#each options as option, i (option.code)}
