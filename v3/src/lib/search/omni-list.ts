@@ -9,16 +9,27 @@ export type OmniOption =
   | { kind: 'verse'; index: number }
   | { kind: 'song'; index: number }
 
+/**
+ * Порядок опций — тот же, что на экране: точная ссылка, лучшие песни по
+ * названию (первые titleCount из songCount), стихи, остальные песни.
+ */
 export function buildOptions(
   hasRef: boolean,
   verseCount: number,
   songCount: number,
+  titleCount = 0,
 ): OmniOption[] {
   const options: OmniOption[] = []
   if (hasRef) options.push({ kind: 'ref' })
+  for (let i = 0; i < titleCount; i++) options.push({ kind: 'song', index: i })
   for (let i = 0; i < verseCount; i++) options.push({ kind: 'verse', index: i })
-  for (let i = 0; i < songCount; i++) options.push({ kind: 'song', index: i })
+  for (let i = titleCount; i < songCount; i++) options.push({ kind: 'song', index: i })
   return options
+}
+
+/** Место опции в плоском списке — для id, подсветки и ARIA; -1 — её нет */
+export function optionIndex(options: OmniOption[], kind: OmniOption['kind'], index = 0): number {
+  return options.findIndex((o) => o.kind === kind && (o.kind === 'ref' || o.index === index))
 }
 
 export function nextIndex(count: number, current: number, delta: 1 | -1): number {

@@ -1,6 +1,8 @@
 /**
- * Состояние «шоу»: текущий элемент (песня или глава Библии),
- * слайды и Preview/Live. Проекционный DTO строится отдельно и передаётся
+ * Состояние «шоу»: открытый элемент (песня, глава или заметка) с его
+ * слайдами и превью — и отдельно то, что сейчас в эфире. Открытие другого
+ * элемента эфир не трогает: его меняют только GO, «Очистить» и blackout
+ * (плюс заставка — она живёт в projection/service-screen). Проекционный DTO строится отдельно и передаётся
  * окну проектора через ProjectorLink.
  */
 import { bookTitleIn } from '../bible/books'
@@ -34,17 +36,54 @@ interface VerseContext {
   chapter: number
 }
 
+type ShowKind = ShowSource['kind']
+
+/** Слайд в эфире — снимок, который не зависит от открытого элемента */
+interface OnAir {
+  kind: ShowKind | null
+  source: ShowSource | null
+  /** Место слайда в элементе, из которого он ушёл в эфир */
+  index: number
+  slide: ShowSlide
+}
+
+function sameSource(a: ShowSource | null, b: ShowSource | null): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.kind === 'song') return b.kind === 'song' && a.id === b.id
+  if (a.kind === 'bible') {
+    return b.kind === 'bible' && a.code === b.code && a.chapter === b.chapter
+  }
+  return b.kind === 'note' && a.title === b.title && a.text === b.text
+}
+
+/** На экране эти слайды выглядят одинаково */
+function sameSlide(a: ShowSlide, b: ShowSlide): boolean {
+  return (
+    a.verse === b.verse &&
+    a.text === b.text &&
+    a.reference === b.reference &&
+    a.secondary?.text === b.secondary?.text &&
+    a.secondary?.reference === b.secondary?.reference
+  )
+}
+
 class ShowState {
   title = $state('')
   subtitle = $state('')
-  kind = $state<'song' | 'bible' | 'note' | null>(null)
+  kind = $state<ShowKind | null>(null)
   /** Откуда открыт текущий элемент — для истории и повторного открытия */
-  source: ShowSource | null = null
+  source = $state.raw<ShowSource | null>(null)
   /** Название без секции (для песен) — под ним элемент попадает в историю */
   baseReference = ''
   slides = $state<ShowSlide[]>([])
   previewIdx = $state(0)
-  liveIdx = $state(-1)
+  private onAir = $state.raw<OnAir | null>(null)
+  /**
+   * Элемент открыт, но GO по нему ещё не было. Первый GO всегда отправляет
+   * выбранный слайд, даже если та же песня уже в эфире с подсветкой строк.
+   */
+  awaitingFirstGo = $state(false)
   /** Подсвеченная строка живого слайда песни — порядковый среди непустых */
   liveLine = $state(0)
   blackout = $state(false)
@@ -62,7 +101,32 @@ class ShowState {
     return this.slides[this.previewIdx] ?? null
   }
   get liveSlide(): ShowSlide | null {
-    return this.slides[this.liveIdx] ?? null
+    return this.onAir?.slide ?? null
+  }
+  /** Тип того, что в эфире: у открытого элемента он может быть другим */
+  get liveKind(): ShowKind | null {
+    return this.onAir?.kind ?? null
+  }
+  /**
+   * Какой слайд открытого элемента сейчас в эфире; -1 — никакой: эфир пуст
+   * или в нём другой элемент. Совпасть должно и содержимое — пометка «ЭФИР»
+   * стоит только на том, что действительно видит зал.
+   */
+  get liveIdx(): number {
+    const live = this.onAir
+    if (!live || !sameSource(live.source, this.source)) return -1
+    const slide = this.slides[live.index]
+    return slide && sameSlide(slide, live.slide) ? live.index : -1
+  }
+
+  /** Отправить в эфир слайд открытого элемента */
+  private putOnAir(index: number) {
+    this.onAir = {
+      kind: this.kind,
+      source: this.source,
+      index,
+      slide: $state.snapshot(this.slides[index]),
+    }
   }
 
   loadSong(song: SongRow) {
@@ -85,7 +149,7 @@ class ShowState {
       }
     })
     this.previewIdx = 0
-    this.liveIdx = -1
+    this.awaitingFirstGo = true
   }
 
   /** Загрузить главу; previewVerse — какой стих поставить в превью */
@@ -115,7 +179,7 @@ class ShowState {
     }))
     const idx = chap.Verses.findIndex((v) => v.VerseId === previewVerse)
     this.previewIdx = idx >= 0 ? idx : 0
-    this.liveIdx = -1
+    this.awaitingFirstGo = true
     return true
   }
 
@@ -147,11 +211,13 @@ class ShowState {
   refreshSecondary() {
     const ctx = this.verseCtx
     if (this.kind !== 'bible' || !ctx) return
+    const liveIdx = this.liveIdx
     this.slides = this.slides.map((s) =>
       s.verse === undefined
         ? s
         : { ...s, secondary: this.secondaryFor(ctx.canonicalCode, ctx.chapter, s.verse) },
     )
+    if (liveIdx >= 0) this.putOnAir(liveIdx)
   }
 
   /**
@@ -170,15 +236,20 @@ class ShowState {
     return best
   }
 
-  /** Перезагрузить текущую главу после смены перевода, сохранив позицию по VerseId */
+  /**
+   * Перезагрузить открытую главу после смены перевода, сохранив позицию по
+   * VerseId. Эфир переходит на новый перевод, только если он из этой же главы.
+   */
   reloadForTranslation() {
     if (this.kind !== 'bible' || !this.verseCtx) return
     const previewVerse = this.previewSlide?.verse ?? 1
     const liveVerse = this.liveIdx >= 0 ? this.liveSlide?.verse : undefined
+    const awaitingFirstGo = this.awaitingFirstGo
     const ctx = this.verseCtx
     if (!this.loadChapter(ctx.canonicalCode, ctx.chapter, previewVerse)) return
     this.previewIdx = this.indexForVerse(previewVerse)
-    if (liveVerse !== undefined) this.liveIdx = this.indexForVerse(liveVerse)
+    this.awaitingFirstGo = awaitingFirstGo
+    if (liveVerse !== undefined) this.putOnAir(this.indexForVerse(liveVerse))
   }
 
   /** Заметка: один слайд, заголовок в reference */
@@ -192,14 +263,19 @@ class ShowState {
     this.subtitle = 'Заметка'
     this.slides = [{ label: 'Заметка', text, reference: title }]
     this.previewIdx = 0
-    this.liveIdx = -1
+    this.awaitingFirstGo = true
   }
 
-  /** Правка текста слайда; для стихов — с сохранением */
+  /**
+   * Правка текста слайда; для стихов — с сохранением. Если правят тот самый
+   * слайд, что в эфире, исправление сразу видно и на экране.
+   */
   updateSlideText(index: number, text: string) {
     const slide = this.slides[index]
     if (!slide) return
+    const isLive = index === this.liveIdx
     this.slides[index] = { ...slide, text }
+    if (isLive) this.putOnAir(index)
     if (this.kind === 'bible' && this.verseCtx && slide.verse !== undefined) {
       edits.save(data.translation, this.verseCtx.canonicalCode, this.verseCtx.chapter, slide.verse, text)
     }
@@ -222,21 +298,23 @@ class ShowState {
    * что-то другое — GO отправляет выбранное, как обычно.
    */
   stepLine(): boolean {
-    if (this.kind !== 'song' || this.blackout) return false
+    if (this.kind !== 'song' || this.blackout || this.awaitingFirstGo) return false
     const live = this.liveSlide
-    if (!live) return false
+    const liveIdx = this.liveIdx
+    if (!live || liveIdx < 0) return false
     const natural =
-      this.previewIdx === this.liveIdx + 1 ||
-      (this.previewIdx === this.liveIdx && this.liveIdx === this.slides.length - 1)
+      this.previewIdx === liveIdx + 1 ||
+      (this.previewIdx === liveIdx && liveIdx === this.slides.length - 1)
     if (!natural || this.liveLine >= singableLines(live.text) - 1) return false
     this.liveLine++
     return true
   }
 
   go() {
-    if (!this.slides.length) return
+    if (!this.previewSlide) return
     this.liveLine = 0
-    this.liveIdx = this.previewIdx
+    this.awaitingFirstGo = false
+    this.putOnAir(this.previewIdx)
     if (this.previewIdx < this.slides.length - 1) this.previewIdx++
   }
 
@@ -250,7 +328,7 @@ class ShowState {
   }
 
   clear() {
-    this.liveIdx = -1
+    this.onAir = null
   }
 }
 

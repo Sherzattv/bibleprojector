@@ -17,7 +17,7 @@ beforeEach(() => {
   data.songs = songs
   show.kind = null
   show.slides = []
-  show.liveIdx = -1
+  show.clear()
   show.blackout = false
   show.itemBackground = null
   projSettings.reset()

@@ -8,6 +8,7 @@
     buildOptions,
     createDeferredClose,
     nextIndex,
+    optionIndex,
     pickActionAt,
     type OmniOption,
   } from '../../search/omni-list'
@@ -34,35 +35,32 @@
   })
 
   const songHits = $derived(client.results.songs)
-  /** Песни выбранного языка идут первыми; с этого индекса — другие языки */
-  const otherLangStart = $derived.by(() => {
-    const idx = songHits.findIndex((s) => songLangOf(s.id) !== data.songLang)
-    return idx < 0 ? songHits.length : idx
-  })
+  /** Первые titleCount песен — лучшие по названию, они стоят выше стихов */
+  const titleCount = $derived(client.results.titleCount ?? 0)
+  const isOtherLang = (song: SongRow) => songLangOf(song.id) !== data.songLang
   const verseHits = $derived(client.results.verses)
   const empty = $derived(!parsedRef && !verseHits.length && !songHits.length && !client.indexing)
 
-  const options = $derived(buildOptions(!!parsedRef, verseHits.length, songHits.length))
+  const options = $derived(buildOptions(!!parsedRef, verseHits.length, songHits.length, titleCount))
 
-  // Состав результатов изменился — активная позиция больше не осмысленна
+  // Результаты изменились — активная позиция больше не осмысленна
   $effect(() => {
-    void options.length
+    void options
     active = -1
   })
 
   /** Плоский индекс опции для ARIA и подсветки */
   function optionIdx(kind: OmniOption['kind'], index = 0): number {
-    const refOffset = parsedRef ? 1 : 0
-    if (kind === 'ref') return 0
-    if (kind === 'verse') return refOffset + index
-    return refOffset + verseHits.length + index
+    return optionIndex(options, kind, index)
   }
 
   export function focus() {
     input.focus()
   }
 
+  /** Результат открыт: фокус уходит из поля, и следующий Space — уже GO */
   function close() {
+    input.blur()
     deferredClose.cancel()
     open = false
     query = ''
@@ -85,9 +83,9 @@
   }
 
   /** Номер песни; у песен других языков — ещё и язык */
-  function songMeta(song: SongRow, index: number): string {
+  function songMeta(song: SongRow): string {
     const number = song.songNumber ? `№ ${song.songNumber}` : 'без номера'
-    if (index < otherLangStart) return number
+    if (!isOtherLang(song)) return number
     return `${number} · ${songLangInfo(songLangOf(song.id)).label}`
   }
 
@@ -119,6 +117,36 @@
   const group = `px-3 pt-2 pb-1 ${sectionLabel}`
   const item = 'flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-hover'
 </script>
+
+{#snippet songRows(from: number, to: number, heading: string)}
+  {#each songHits.slice(from, to) as song, offset (song.id)}
+    {@const si = from + offset}
+    {@const other = isOtherLang(song)}
+    <!-- Заголовок — у первой песни части и там, где начинаются другие языки -->
+    {#if offset === 0 || other !== isOtherLang(songHits[si - 1])}
+      <div class={group}>
+        {heading} · {other ? 'другие языки' : songLangInfo(data.songLang).label}
+      </div>
+    {/if}
+    <button
+      id="omni-opt-{optionIdx('song', si)}"
+      role="option"
+      aria-selected={active === optionIdx('song', si)}
+      tabindex="-1"
+      class="{item} {active === optionIdx('song', si) ? 'bg-hover' : ''}"
+      onpointerdown={(e) => {
+        e.preventDefault()
+        openSong(song)
+      }}
+    >
+      <Music size={14} class="shrink-0 text-faint" />
+      <span class="min-w-0">
+        <span class="text-base font-medium">{song.title}</span>
+        <span class="block text-xs text-faint">{songMeta(song)}</span>
+      </span>
+    </button>
+  {/each}
+{/snippet}
 
 <div class="relative mx-auto w-full max-w-[560px] flex-1">
   <Search size={13} class="pointer-events-none absolute top-2 left-2.5 text-faint" />
@@ -174,6 +202,8 @@
         </button>
       {/if}
 
+      {@render songRows(0, titleCount, 'Песни')}
+
       {#if client.indexing}
         <div class="flex items-center gap-2 px-3 py-2 text-xs text-faint">
           <LoaderCircle size={12} class="animate-spin" />Индексация перевода…
@@ -203,33 +233,7 @@
         {/each}
       {/if}
 
-      {#if songHits.length}
-        {#if otherLangStart > 0}
-          <div class={group}>Песни · {songLangInfo(data.songLang).label}</div>
-        {/if}
-        {#each songHits as song, si (song.id)}
-          {#if si === otherLangStart}
-            <div class={group}>Песни · другие языки</div>
-          {/if}
-          <button
-            id="omni-opt-{optionIdx('song', si)}"
-            role="option"
-            aria-selected={active === optionIdx('song', si)}
-            tabindex="-1"
-            class="{item} {active === optionIdx('song', si) ? 'bg-hover' : ''}"
-            onpointerdown={(e) => {
-              e.preventDefault()
-              openSong(song)
-            }}
-          >
-            <Music size={14} class="shrink-0 text-faint" />
-            <span class="min-w-0">
-              <span class="text-base font-medium">{song.title}</span>
-              <span class="block text-xs text-faint">{songMeta(song, si)}</span>
-            </span>
-          </button>
-        {/each}
-      {/if}
+      {@render songRows(titleCount, songHits.length, titleCount ? 'Ещё песни' : 'Песни')}
 
       {#if empty}
         <div class="px-3 py-2 text-xs text-faint">

@@ -3,6 +3,7 @@ import {
   buildOptions,
   createDeferredClose,
   nextIndex,
+  optionIndex,
   pickActionAt,
   type OmniOption,
 } from '../../src/lib/search/omni-list'
@@ -23,6 +24,30 @@ describe('buildOptions — плоский список опций выпадаш
       { kind: 'song', index: 0 },
       { kind: 'song', index: 1 },
     ])
+  })
+
+  it('песни с подходящим названием стоят выше стихов, ссылка — всегда первая', () => {
+    expect(buildOptions(true, 1, 3, 2)).toEqual([
+      { kind: 'ref' },
+      { kind: 'song', index: 0 },
+      { kind: 'song', index: 1 },
+      { kind: 'verse', index: 0 },
+      { kind: 'song', index: 2 },
+    ])
+  })
+
+  it('optionIndex находит место опции в этом же порядке', () => {
+    const options = buildOptions(false, 2, 3, 1)
+    expect(optionIndex(options, 'song', 0)).toBe(0)
+    expect(optionIndex(options, 'verse', 1)).toBe(2)
+    expect(optionIndex(options, 'song', 1)).toBe(3)
+    expect(optionIndex(options, 'ref')).toBe(-1)
+  })
+
+  it('Enter открывает первую песню по названию, Ctrl+Enter в эфир её не шлёт', () => {
+    const options = buildOptions(false, 8, 3, 2)
+    expect(pickActionAt(options, -1, false)).toEqual({ type: 'song', index: 0 })
+    expect(pickActionAt(options, -1, true)).toEqual({ type: 'song', index: 0 })
   })
 
   it('только ссылка — единственная опция', () => {

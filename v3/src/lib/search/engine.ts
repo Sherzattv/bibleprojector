@@ -38,10 +38,37 @@ export interface SongSearch {
    * зачёте вошли бы в первые limit (иначе это шум нечёткого поиска).
    */
   search(query: string, limit?: number, lang?: SongLang): SongRow[]
+  /**
+   * То же, но в начале списка — до TITLE_TOP_LIMIT песен, подходящих по
+   * названию; titleCount — сколько их. Внутри каждой части сначала язык lang.
+   */
+  searchByTitleFirst(query: string, limit?: number, lang?: SongLang): SongMatches
+}
+
+export interface SongMatches {
+  songs: SongRow[]
+  titleCount: number
 }
 
 /** Сколько песен других языков показывать под песнями выбранного */
 export const OTHER_LANG_LIMIT = 3
+
+/**
+ * Сколько песен по названию ставить выше стихов. Многие песни названы словами
+ * Писания («ибо так возлюбил»): без предела они прятали бы сам стих.
+ */
+export const TITLE_TOP_LIMIT = 3
+
+/** До limit песен языка lang, за ними — сильнейшие из других языков */
+function pickByLang(ranked: SongRow[], limit: number, lang: SongLang): SongRow[] {
+  const isOwn = (s: SongRow) => songLangOf(s.id) === lang
+  const own = ranked.filter(isOwn).slice(0, limit)
+  const other = ranked
+    .slice(0, limit)
+    .filter((s) => !isOwn(s))
+    .slice(0, OTHER_LANG_LIMIT)
+  return [...own, ...other]
+}
 
 /** Изолированный поисковый инстанс по песням (fuzzy/префикс, номер — первым) */
 export function createSongSearch(songs: SongRow[]): SongSearch {
@@ -57,7 +84,43 @@ export function createSongSearch(songs: SongRow[]): SongSearch {
   index.addAll(songs)
   const byId = new Map(songs.map((s) => [s.id, s]))
 
+  /**
+   * Песни, у которых каждое слово запроса начинает слово названия. Опечатки
+   * здесь не прощаем: иначе случайно похожее название обгоняло бы стихи.
+   * Полное совпадение названия — первым.
+   */
+  function matchTitles(q: string): SongRow[] {
+    const whole = foldText(q)
+    const isWhole = (s: SongRow) => foldText(s.title) === whole
+    const inFields = (fields: string[]) =>
+      index
+        .search(q, { fields, combineWith: 'AND', fuzzy: false })
+        .map((h) => byId.get(h.id as number))
+        .filter((s): s is SongRow => !!s)
+    // Второе название в списке не видно — такие песни идут после явных
+    const hits = [...new Set([...inFields(['title']), ...inFields(['title', 'alternateTitle'])])]
+    return [...hits.filter(isWhole), ...hits.filter((s) => !isWhole(s))]
+  }
+
   return {
+    searchByTitleFirst(query, limit = 8, lang) {
+      const q = query.trim()
+      if (!q) return { songs: [], titleCount: 0 }
+      // Точный номер называет песню так же однозначно, как название
+      const byNumber = /^\d+$/.test(q) ? songs.filter((s) => s.songNumber === q) : []
+      const titled = new Set([...byNumber, ...matchTitles(q)])
+      const ranked = [...new Set([...titled, ...this.search(q, limit, lang)])]
+      const picked = lang ? pickByLang(ranked, limit, lang) : ranked.slice(0, limit)
+      const isOwn = (s: SongRow) => !lang || songLangOf(s.id) === lang
+      const ownFirst = (list: SongRow[]) => [
+        ...list.filter(isOwn),
+        ...list.filter((s) => !isOwn(s)),
+      ]
+      const top = ownFirst(picked.filter((s) => titled.has(s))).slice(0, TITLE_TOP_LIMIT)
+      const rest = ownFirst(picked.filter((s) => !top.includes(s)))
+      return { songs: [...top, ...rest], titleCount: top.length }
+    },
+
     search(query, limit = 8, lang) {
       const q = query.trim()
       if (!q) return []
@@ -69,14 +132,7 @@ export function createSongSearch(songs: SongRow[]): SongSearch {
         .map((h) => byId.get(h.id as number))
         .filter((s): s is SongRow => !!s && !numbered.has(s))
       const ranked = [...byNumber, ...hits]
-      if (!lang) return ranked.slice(0, limit)
-      const isOwn = (s: SongRow) => songLangOf(s.id) === lang
-      const own = ranked.filter(isOwn).slice(0, limit)
-      const other = ranked
-        .slice(0, limit)
-        .filter((s) => !isOwn(s))
-        .slice(0, OTHER_LANG_LIMIT)
-      return [...own, ...other]
+      return lang ? pickByLang(ranked, limit, lang) : ranked.slice(0, limit)
     },
   }
 }
