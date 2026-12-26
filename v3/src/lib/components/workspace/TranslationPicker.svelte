@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
+  import { overlays } from '../../ui/overlays.svelte'
   import { ChevronDown, Check } from '@lucide/svelte'
   import { data, TRANSLATIONS } from '../../data/db.svelte'
   import { commands } from '../../show/commands.svelte'
@@ -8,6 +10,9 @@
   import { statusNote } from '../../ui/load-status'
 
   let open = $state(false)
+  $effect(() => {
+    if (open) return untrack(() => overlays.enter())
+  })
   let active = $state(-1)
   let root = $state<HTMLDivElement>()
   let trigger = $state<HTMLButtonElement>()

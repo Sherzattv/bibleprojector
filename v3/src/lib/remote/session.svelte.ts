@@ -10,6 +10,11 @@ import { projSettings } from '../projection/settings.svelte'
 import { normalizeEntry, normalizeItemBackground, type SetlistEntry } from '../show/setlist-entries'
 import { setlist } from '../show/setlist.svelte'
 import { sameSource, show, type OnAir, type ShowSlide, type ShowSource } from '../show/show.svelte'
+import { followAir, followOpen, openVideoObstacle, performAsks } from '../show/commands.svelte'
+import { ui } from '../ui/notices.svelte'
+import { videoDeck } from '../video/deck.svelte'
+import { normalizeVideoRef } from '../video/protocol'
+import { normalizeReport, shiftReport, type VideoReport } from '../video/remote'
 import { resolveSong } from '../songs/resolve'
 import { asRecord } from '../utils/storage'
 import { shiftClock } from './clock'
@@ -26,6 +31,11 @@ export interface Session {
     background: { preset: string; palette: string } | null
   } | null
   air: OnAir | null
+  /**
+   * Ролик YouTube: компьютер докладывает, что с ним, телефон просит. Само
+   * состояние ролик не запускает — только свежая просьба (video/remote.ts)
+   */
+  video: VideoReport
   line: number
   blackout: boolean
   service: unknown
@@ -54,6 +64,7 @@ export function takeSession(): Session {
         }
       : null,
     air: show.air,
+    video: videoDeck.report(videoDeck.viewer ? null : openVideoObstacle()),
     line: show.liveLine,
     blackout: show.blackout,
     service: serviceScreen.snapshot(),
@@ -74,6 +85,10 @@ function normalizeSource(raw: unknown): ShowSource | null {
   }
   if (r.kind === 'note' && typeof r.title === 'string' && typeof r.text === 'string') {
     return { kind: 'note', title: r.title, text: r.text }
+  }
+  if (r.kind === 'video') {
+    const ref = normalizeVideoRef(r)
+    return ref && { kind: 'video', mode: r.mode === 'music' ? 'music' : 'video', ...ref }
   }
   return null
 }
@@ -115,6 +130,7 @@ export function normalizeSession(raw: unknown): Session | null {
         }
       : null,
     air: normalizeAir(r.air),
+    video: normalizeReport(r.video),
     line: index(r.line),
     blackout: r.blackout === true,
     service: r.service,
@@ -127,7 +143,11 @@ export function normalizeSession(raw: unknown): Session | null {
 
 /** Момент окончания отсчёта — по часам сервера или по своим */
 export function shiftSession(session: Session, ms: number): Session {
-  return { ...session, service: shiftClock(session.service, ms) }
+  return {
+    ...session,
+    service: shiftClock(session.service, ms),
+    video: shiftReport(session.video, ms),
+  }
 }
 
 /** Всё, для чего не нужны тексты: эфир, порядок, настройки, заставка */
@@ -136,6 +156,9 @@ export function applyLive(session: Session, settings: unknown): void {
   serviceScreen.restore(session.service)
   setlist.restore(session.setlist, session.current)
   show.restoreAir(session.air, session.line)
+  const refusal = videoDeck.receive(session.video)
+  if (refusal) ui.notify(refusal)
+  followAir()
   show.blackout = session.blackout
 }
 
@@ -146,6 +169,19 @@ export function applyLive(session: Session, settings: unknown): void {
  * оператора и отправит обратно.
  */
 export async function applyOpen(
+  session: Session,
+  ensure: EnsureSource,
+  stale: () => boolean,
+  done: () => void,
+): Promise<void> {
+  await openSame(session, ensure, stale, done)
+  // После done(): что изменится здесь, должно уйти всем пультам как новое.
+  // Просьбы выполняем, даже если открыть не вышло: паузу нажали всё равно
+  if (!videoDeck.viewer) videoDeck.retitle()
+  performAsks(session.video.asks)
+}
+
+async function openSame(
   session: Session,
   ensure: EnsureSource,
   stale: () => boolean,
@@ -168,6 +204,8 @@ export async function applyOpen(
     if (!ready || !load(open.source, open.label)) return done()
   }
   if (open) {
+    // Название ролика компьютер узнаёт от YouTube позже, чем его открыли
+    if (open.source.kind === 'video') show.renameVideo(open.source.videoId, open.source.title)
     show.setPreview(open.preview)
     show.awaitingFirstGo = open.fresh
     show.itemBackground = normalizeItemBackground(open.background) ?? null
@@ -176,6 +214,16 @@ export async function applyOpen(
 }
 
 function load(source: ShowSource, label: string): boolean {
+  const loaded = loadSource(source, label)
+  if (loaded) followOpen()
+  return loaded
+}
+
+function loadSource(source: ShowSource, label: string): boolean {
+  if (source.kind === 'video') {
+    show.loadVideo({ videoId: source.videoId, start: source.start, title: source.title }, source.mode)
+    return true
+  }
   if (source.kind === 'note') {
     show.loadNote(source.title, source.text)
     return true
@@ -190,6 +238,6 @@ function load(source: ShowSource, label: string): boolean {
 /** Подпись элемента для списков: «От Иоанна 3» */
 export function sourceTitle(source: ShowSource): string {
   if (source.kind === 'bible') return `${bookTitleIn(source.code, data.translation)} ${source.chapter}`
-  if (source.kind === 'note') return source.title
+  if (source.kind === 'note' || source.kind === 'video') return source.title
   return data.songsById.get(source.id)?.title ?? 'Песня'
 }

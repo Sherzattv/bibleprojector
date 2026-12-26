@@ -10,7 +10,18 @@
  *   даже если фокус не внутри.
  */
 
-export type HotkeyAction = 'go' | 'next' | 'prev' | 'blackout' | 'clear' | 'focus-search'
+export type HotkeyAction =
+  | 'go'
+  | 'next'
+  | 'prev'
+  | 'blackout'
+  | 'clear'
+  | 'focus-search'
+  /** Ролик в эфире: стрелки ведут его, а не слайды */
+  | 'seek-forward'
+  | 'seek-back'
+  | 'volume-up'
+  | 'volume-down'
 
 export interface HotkeyEvent {
   code?: string
@@ -22,6 +33,8 @@ export interface HotkeyEvent {
   pointerFocus?: boolean
   /** Открыта панель, список или диалог */
   overlayOpen?: boolean
+  /** В эфире ролик, и он же открыт в пульте */
+  video?: boolean
 }
 
 /** Здесь клавиши — это ввод: текст, выбор в списке, движение ползунка */
@@ -47,6 +60,12 @@ export function resolveHotkey(e: HotkeyEvent): HotkeyAction | null {
   if (isWithin(e.target, e.pointerFocus ? ENTRY_SELECTOR : INTERACTIVE_SELECTOR)) return null
 
   if (e.code === 'Space') return 'go'
+  if (e.video) {
+    if (e.key === 'ArrowRight') return 'seek-forward'
+    if (e.key === 'ArrowLeft') return 'seek-back'
+    if (e.key === 'ArrowUp') return 'volume-up'
+    if (e.key === 'ArrowDown') return 'volume-down'
+  }
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') return 'next'
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') return 'prev'
   const key = e.key.toLowerCase()

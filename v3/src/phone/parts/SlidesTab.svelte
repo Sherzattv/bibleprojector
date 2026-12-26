@@ -3,6 +3,8 @@
   import { TRANSLATIONS, data } from '../../lib/data/db.svelte'
   import { setlist } from '../../lib/show/setlist.svelte'
   import { show } from '../../lib/show/show.svelte'
+  import { videoDeck } from '../../lib/video/deck.svelte'
+  import { viewerText } from '../../lib/video/messages'
   import { isOpenItem, type PhoneActions } from '../actions.svelte'
   import Segments from './Segments.svelte'
 
@@ -13,6 +15,8 @@
   let { actions }: Props = $props()
 
   let list = $state<HTMLDivElement>()
+  /** Телефон повернули или открылся плеер — слайд надо вернуть в кадр */
+  let height = $state(0)
 
   // Живой слайд всегда в кадре, и следующий за ним тоже виден
   /** null — вкладку только что открыли: тоже без плавной прокрутки */
@@ -25,10 +29,10 @@
     if (!el || !list) return
     const top = el.offsetTop - list.offsetTop
     const above = top < list.scrollTop + 8
-    const below = top + el.offsetHeight + 90 > list.scrollTop + list.clientHeight
+    const below = top + el.offsetHeight + 90 > list.scrollTop + height
     // Новую главу открываем сразу на нужном стихе, внутри неё едем плавно
     if (above || below || opened) {
-      list.scrollTo({ top: Math.max(0, top - 56), behavior: opened ? 'instant' : 'smooth' })
+      list.scrollTo({ top: Math.max(0, top - Math.min(56, height / 6)), behavior: opened ? 'instant' : 'smooth' })
     }
   })
 
@@ -47,6 +51,8 @@
   function add() {
     if (!added) added = actions.addToOrder()
   }
+  /** Открыт плеер, а телефон лежит боком: место отдаём слайдам, а не подписям */
+  const tight = $derived(videoDeck.atComputer && videoDeck.remotePlayer !== null)
   const TR = TRANSLATIONS.map(([value]) => ({ value, label: value }))
 </script>
 
@@ -57,7 +63,7 @@
 {/if}
 
 {#if show.slides.length}
-  <div class="flex shrink-0 items-center gap-2 px-3 pt-2.5 pb-1.5 short:pt-1.5">
+  <div class="flex shrink-0 items-center gap-2 px-3 pt-2.5 pb-1.5 {tight ? 'short:hidden' : 'short:pt-1.5'}">
     <div class="min-w-0 flex-1">
       <h1 class="truncate text-lg font-semibold">{show.title}</h1>
       {#if note}<div class="text-xs text-muted">{note}</div>{/if}
@@ -71,13 +77,19 @@
     {/if}
   </div>
   {#if show.kind === 'bible'}
-    <div class="shrink-0 px-3 pb-2 short:pb-1.5">
+    <div class="shrink-0 px-3 pb-2 {tight ? 'short:hidden' : 'short:pb-1.5'}">
       <Segments label="Перевод" options={TR} value={data.translation} onchange={(c) => void actions.setTranslation(c)} />
     </div>
   {/if}
 
-  <div bind:this={list} class="scroll flex min-h-0 flex-1 flex-col gap-2 px-3 pt-1 pb-3">
-    {#each show.slides as slide, i (i)}
+  <div bind:this={list} bind:clientHeight={height} class="scroll flex min-h-0 flex-1 flex-col gap-2 px-3 pt-1 pb-3 short:pt-1.5">
+    {#if show.source?.kind === 'video'}
+      <p class="rounded-md border border-stroke bg-panel px-3 py-2.5" role="note">
+        {(videoDeck.atComputer && actions.video === 'ready' && videoDeck.obstacle) ||
+          viewerText(videoDeck.atComputer, show.source.mode, actions.video === 'playing' || actions.video === 'paused')}
+      </p>
+    {/if}
+    {#each show.kind === 'video' ? [] : show.slides as slide, i (i)}
       {@const live = i === show.liveIdx}
       {@const ready = !live && i === show.previewIdx}
       <button

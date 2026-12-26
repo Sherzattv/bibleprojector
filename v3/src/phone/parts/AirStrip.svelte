@@ -4,6 +4,7 @@
   import { serviceScreen } from '../../lib/projection/service-screen.svelte'
   import type { RemoteControl } from '../../lib/remote/control.svelte'
   import { show } from '../../lib/show/show.svelte'
+  import { videoDeck } from '../../lib/video/deck.svelte'
   import ScreenPreview from './ScreenPreview.svelte'
 
   /** Что сейчас видит зал и есть ли связь — всегда на виду, на любой вкладке */
@@ -22,6 +23,16 @@
     const slide = show.liveSlide
     // Название песни длинное, а важнее знать, какая её часть сейчас в зале
     const source = show.air?.source
+    if (source?.kind === 'video') {
+      const states = {
+        shown: 'На экране ролик',
+        paused: 'Ролик на паузе',
+        ended: 'Ролик закончился',
+        error: 'Ролик не показан',
+      }
+      const { airVideo } = videoDeck
+      return { state: states[airVideo ?? 'paused'], title: source.title, live: airVideo === 'shown' }
+    }
     if (slide && source?.kind === 'song') {
       const title = data.songsById.get(source.id)?.title ?? slide.reference
       return { state: `На экране, ${slide.label.toLowerCase()}`, title, live: true }

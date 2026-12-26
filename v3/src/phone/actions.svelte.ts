@@ -12,7 +12,13 @@ import type { HistorySource } from '../lib/show/history.svelte'
 import { setlist, type SetlistEntry } from '../lib/show/setlist.svelte'
 import { sameSource, show, type ShowSource } from '../lib/show/show.svelte'
 import { ui } from '../lib/ui/notices.svelte'
+import { videoDeck } from '../lib/video/deck.svelte'
+import type { PlayerCommand, VideoMode, VideoRef } from '../lib/video/protocol'
+import { isRunning } from '../lib/video/remote'
 import { afterChorus, findChorus, mainAction, type MainAction } from './transport'
+
+/** Столько ждём второго нажатия — пока на экране висит объяснение */
+const PRESS_AGAIN_MS = 4500
 
 export type Tab = 'slides' | 'search' | 'bible' | 'songs' | 'order'
 
@@ -31,6 +37,8 @@ export class PhoneActions {
   /** Показанные слайды открытого элемента — «Назад» возвращает по ним */
   private trail: number[] = []
   private turn = 0
+  /** Нажатие, которое оборвёт ролик, ждёт повторения */
+  private armed: { press: string; until: number } | null = null
 
   constructor(private parts: PartsStore) {}
 
@@ -40,7 +48,7 @@ export class PhoneActions {
     translation: string,
     secondary: string | null,
   ): Promise<boolean> => {
-    if (source.kind === 'note') return true
+    if (source.kind === 'note' || source.kind === 'video') return true
     if (source.kind === 'song') return this.parts.ensureSong(source.id)
     const [main] = await Promise.all([
       this.parts.ensureBook(translation, source.code),
@@ -104,8 +112,7 @@ export class PhoneActions {
       source,
       title,
       () => {
-        commands.openNote(source.title, source.text)
-        return true
+        return commands.openSource(source)
       },
       live,
     )
@@ -127,9 +134,29 @@ export class PhoneActions {
 
   // ── Показать ─────────────────────────────────────────
 
+  /**
+   * В зале идёт ролик, а нажатие его оборвёт: случайное касание не должно.
+   * Первое нажатие предупреждает, второе такое же — выполняется
+   */
+  private keepsVideo(press: string, text: string): boolean {
+    const now = Date.now()
+    const again = this.armed?.press === press && now < this.armed.until
+    this.armed = null
+    if (again || !videoDeck.atComputer || videoDeck.airVideo !== 'shown') return false
+    this.armed = { press, until: now + PRESS_AGAIN_MS }
+    ui.notify(`В зале идёт ролик. ${text}`)
+    return true
+  }
+
   showSlide(index: number): void {
     if (!show.slides[index]) return
     buzz()
+    // Музыка картинку не меняет, но два звука сразу не играют: ролик уйдёт и ради неё
+    const press = `${JSON.stringify(show.source)} ${index}`
+    if (!show.videoOnAir && this.keepsVideo(press, 'Нажмите ещё раз — он уступит экран.')) return
+    // Ролик показывает компьютер: команда попросит его или объяснит, почему нельзя
+    if (show.kind === 'video') return commands.go()
+    const firstSlide = show.kind === 'song' && show.liveIdx < 0
     // Нажали на слайд — ждут, что он появится: чёрный экран уходит сам
     if (show.blackout) commands.toggleBlackout()
     show.setPreview(index)
@@ -137,11 +164,50 @@ export class PhoneActions {
     show.awaitingFirstGo = true
     commands.go()
     this.trail.push(index)
+    // Музыку песни знает и включает компьютер
+    if (firstSlide && videoDeck.atComputer) videoDeck.ask({ type: 'first-slide' }, null)
+  }
+
+  /** Ролик по ссылке из поиска: видео на экран или музыка под слайды */
+  openVideo(ref: VideoRef, mode: VideoMode, live = false): Promise<void> {
+    return this.open(
+      { kind: 'video', mode, ...ref },
+      ref.title,
+      () => {
+        commands.openVideo(ref, mode)
+        return true
+      },
+      live,
+    )
+  }
+
+  /** Что с открытым роликом: ещё не показан, идёт, стоит; null — открыт не ролик */
+  get video(): 'closed' | 'ready' | 'playing' | 'paused' | null {
+    const source = show.source
+    if (source?.kind !== 'video') return null
+    if (!videoDeck.atComputer) return 'closed'
+    const player = videoDeck.remotePlayer
+    const mine =
+      player?.videoId === source.videoId && player.role === (source.mode === 'music' ? 'desk' : 'screen')
+    if (!mine || (source.mode === 'video' && !show.videoOnAir)) return 'ready'
+    if (isRunning(player)) return 'playing'
+    // Паузу нажали раньше, чем ролик тронулся: плеер «готов», но экран уже его
+    const held = source.mode === 'video' && videoDeck.airVideo === 'paused'
+    return player.phase === 'paused' || held ? 'paused' : 'ready'
+  }
+
+  player(command: PlayerCommand): void {
+    buzz()
+    if (command.type === 'stop' && this.keepsVideo('stop', 'Нажмите «Стоп» ещё раз, чтобы остановить.')) return
+    commands.player(command)
   }
 
   get main(): MainAction {
+    const { video } = this
+    if (video && video !== 'closed' && !show.blackout) return { kind: 'video', state: video }
     return mainAction({
-      slides: show.slides.length,
+      // На экране /tv/ ролик не показать — кнопка ведёт к следующему пункту
+      slides: video ? 0 : show.slides.length,
       preview: show.previewIdx,
       live: show.liveIdx,
       blackout: show.blackout,
@@ -153,7 +219,11 @@ export class PhoneActions {
 
   runMain(): void {
     const action = this.main
-    if (action.kind === 'show' || action.kind === 'next') this.showSlide(action.slide)
+    if (action.kind === 'video') {
+      // «Показать» и возвращает с паузы, и снимает заставку поверх ролика
+      if (action.state === 'playing') this.player({ type: 'pause' })
+      else this.showSlide(0)
+    } else if (action.kind === 'show' || action.kind === 'next') this.showSlide(action.slide)
     else if (action.kind === 'line') {
       buzz()
       commands.go()
@@ -198,6 +268,7 @@ export class PhoneActions {
 
   clear(): void {
     buzz()
+    if (this.keepsVideo('clear', 'Нажмите «Убрать» ещё раз, чтобы убрать его.')) return
     if (show.blackout) commands.toggleBlackout()
     commands.clearLive()
   }
@@ -237,6 +308,9 @@ export function translationLabel(code: string): string {
 export function itemSource(item: SetlistEntry): ShowSource {
   if (item.kind === 'song') return { kind: 'song', id: item.id }
   if (item.kind === 'bible') return { kind: 'bible', code: item.code, chapter: item.chapter }
+  if (item.kind === 'video') {
+    return { kind: 'video', mode: item.mode, videoId: item.videoId, start: item.start, title: item.title }
+  }
   return { kind: 'note', title: item.title, text: item.text }
 }
 

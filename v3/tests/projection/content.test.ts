@@ -275,3 +275,18 @@ describe('normalizeProjectionSettings: пульс убран в 3.2.2', () => {
     expect(s).not.toHaveProperty('pulse')
   })
 })
+
+describe('buildContent: ролик YouTube', () => {
+  const base = { blackout: false, kind: 'video' as const, liveSlide: { text: '', reference: 'Ролик' } }
+  const video = { videoId: 'M7lc1UVf-VE' }
+  it('экран отдан ролику, только пока он идёт', () => {
+    expect(buildContent({ ...base, video })).toEqual({ kind: 'video', ...video })
+    expect(buildContent({ ...base, video: null })).toEqual({ kind: 'empty' })
+  })
+  it('blackout и заставка важнее: плеер под ними не остаётся', () => {
+    expect(buildContent({ ...base, video, blackout: true })).toEqual({ kind: 'blackout' })
+    expect(
+      buildContent({ ...base, video, service: { kind: 'welcome', name: 'Церковь', announcements: [] } }).kind,
+    ).toBe('welcome')
+  })
+})

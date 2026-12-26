@@ -7,6 +7,12 @@
   import SlideText from '../projection/SlideText.svelte'
   import { CHROMA_BACKGROUND, lowerThirdText } from '../../projection/content'
   import { serviceScreen } from '../../projection/service-screen.svelte'
+  import PlayerFrame from '../video/PlayerFrame.svelte'
+  import VideoPoster from '../video/VideoPoster.svelte'
+  import { videoDeck } from '../../video/deck.svelte'
+  import { timeLeft, type PlayerPhase } from '../../video/protocol'
+  import { formatTime } from '../../video/youtube-url'
+  import { overlays } from '../../ui/overlays.svelte'
   import { mediaLibrary } from '../../media/library.svelte'
 
   interface Props {
@@ -41,6 +47,35 @@
     isLive && projSettings.lineHighlight && show.liveKind === 'song' ? show.liveLine : undefined,
   )
 
+  // ── Ролик YouTube ──────────────────────────────────────────────────
+  // В превью — сам плеер: сразу видно, тот ли ролик и пустят ли его. В эфире
+  // второй плеер был бы вторым звуком и второй рекламой, поэтому там кадр и
+  // оставшееся время, а сам ролик — на экране зала
+  const video = $derived(
+    isLive
+      ? show.liveKind === 'video' ? videoDeck.screen.ref : null
+      : show.source?.kind === 'video' ? show.source : null,
+  )
+  const probing = $derived(
+    !isLive && video !== null && videoDeck.preview.ref !== null && !show.videoOnAir,
+  )
+  const left = $derived(timeLeft(videoDeck.screen.status))
+  // Пока плеер грузится или ждёт права на звук, на экране ещё наш фон
+  const hallSeesVideo = $derived(
+    videoDeck.showsVideo && ['starting', 'playing', 'buffering'].includes(videoDeck.screen.phase),
+  )
+  const VIDEO_STATE: Record<PlayerPhase, string> = {
+    loading: 'загрузка',
+    ready: 'загрузка',
+    starting: 'запуск',
+    playing: 'идёт ролик',
+    buffering: 'загрузка',
+    paused: 'пауза',
+    ended: 'ролик закончился',
+    blocked: 'нет звука',
+    error: 'ролик не показан',
+  }
+
   let editing = $state(false)
   let draft = $state('')
 
@@ -68,6 +103,8 @@
           ? 'blackout'
           : serviceScreen.mode !== 'off'
             ? 'заставка'
+            : video
+              ? VIDEO_STATE[videoDeck.screen.phase]
             : slide
               ? 'идёт показ'
               : 'пусто'}
@@ -90,7 +127,7 @@
     {:else}
       <span class="flex items-center gap-2">
         <span class="text-xs text-faint">{slide ? slide.label.toLowerCase() : '—'}</span>
-        {#if slide}
+        {#if slide && !video}
           <button
             class="grid size-5 place-items-center rounded text-faint hover:bg-hover hover:text-muted"
             onclick={startEdit}
@@ -105,13 +142,45 @@
 
   <div
     class="projection relative grid aspect-video place-items-center overflow-hidden rounded-md border p-[5%] text-center
-           {isLive && slide ? 'border-live/60' : 'border-stroke-2'}"
+           {isLive && slide ? 'border-live/60' : 'border-stroke-2'} {probing ? 'min-h-52 w-full p-0!' : ''}"
     style={cardStyle}
   >
-    {#if !blackout && !lowerThird}
+    {#if !blackout && !lowerThird && !probing}
       <MotionBackground settings={cardBackground} media={ownMedia} />
     {/if}
-    {#if editing && !isLive}
+    {#if probing}
+      {#if video}<VideoPoster videoId={video.videoId} class="absolute! inset-0" />{/if}
+      <!-- Поверх плеера YouTube ничего быть не должно: пока над карточкой
+           открыт поиск или панель, вместо плеера видна картинка -->
+      <div class="absolute inset-0" class:invisible={overlays.open}>
+        <PlayerFrame
+          plan={videoDeck.preview.plan}
+          visible={!overlays.open}
+          controls
+          onstatus={(s) => videoDeck.acceptPreview(s)}
+        />
+      </div>
+    {:else if video && !blackout && !serviceOnAir}
+      <VideoPoster videoId={video.videoId} class="absolute! inset-0">
+        <!-- Приглушаем кадр, когда зал ролика не видит -->
+        <div class="absolute inset-0 grid place-items-center bg-black/55 p-3 text-white">
+          {#if isLive}
+            <span class="flex flex-col gap-0.5">
+              {#if left !== null}
+                <span class="font-mono text-lg font-semibold tabular-nums">−{formatTime(left)}</span>
+              {/if}
+              <span class="text-sm">
+                {hallSeesVideo ? 'ролик на экране зала' : 'зал видит фон'}
+              </span>
+            </span>
+          {:else}
+            <span class="text-sm">
+              {show.videoOnAir ? 'Уже на экране' : 'Музыка: на экране останется то, что сейчас'}
+            </span>
+          {/if}
+        </div>
+      </VideoPoster>
+    {:else if editing && !isLive}
       <textarea
         bind:value={draft}
         class="relative h-full w-full resize-none bg-transparent text-center font-serif text-sm leading-[1.55] text-white focus:outline-none"

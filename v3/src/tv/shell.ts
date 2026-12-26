@@ -11,6 +11,7 @@ import './polyfills'
 import { encode } from 'uqr'
 import { isAnimated } from '../lib/backgrounds/settings'
 import { normalizeProjectionSettings, type ProjectionContent } from '../lib/projection/content'
+import { withoutVideo } from './no-video'
 import type { Channel } from '../lib/projector/link.svelte'
 import { clockOffset, shiftClock } from '../lib/remote/clock'
 import {
@@ -94,7 +95,7 @@ let why: SimpleReason | undefined
 const EMPTY: ProjectionContent = { kind: 'empty' }
 
 function render(): void {
-  const content = air ? shiftClock(air.content, -offset) : EMPTY
+  const content = air ? withoutVideo(shiftClock(air.content, -offset)) : EMPTY
   const settings = air ? air.settings : null
   if (full) full.onmessage?.({ type: 'state', content, settings })
   else simple?.show(content as ProjectionContent, normalizeProjectionSettings(settings))

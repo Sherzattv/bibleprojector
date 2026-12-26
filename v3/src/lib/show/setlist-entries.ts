@@ -4,6 +4,7 @@
  * пришло из хранилища или файла, проходит здесь, прежде чем попасть в пульт.
  * Покрыт tests/show/setlist.test.ts.
  */
+import { normalizeVideoRef, type VideoMode, type VideoRef } from '../video/protocol'
 import { BACKGROUNDS, PALETTES, type PaletteId } from '../backgrounds/catalog'
 
 /** Фон, привязанный к пункту: включается первым GO этого пункта */
@@ -13,9 +14,14 @@ export interface ItemBackground {
 }
 
 export type SetlistEntry = (
-  | { kind: 'song'; id: number; title: string }
+  /**
+   * music — ролик, связанный с песней. Живёт только в файле экспорта, чтобы
+   * связь доехала до другого компьютера; в пульте связи хранит video/library
+   */
+  | { kind: 'song'; id: number; title: string; music?: VideoRef }
   | { kind: 'bible'; code: string; chapter: number; verse: number; title: string }
   | { kind: 'note'; title: string; text: string }
+  | ({ kind: 'video'; mode: VideoMode } & VideoRef)
 ) & { background?: ItemBackground }
 
 export function normalizeItemBackground(value: unknown): ItemBackground | undefined {
@@ -59,7 +65,12 @@ function normalizeBaseEntry(value: unknown): SetlistEntry | null {
 
   const songId = asInteger(raw.id)
   if (kind === 'song' && songId !== null && songId >= 0) {
-    return { kind, id: songId, title }
+    const music = normalizeVideoRef(raw.music)
+    return { kind, id: songId, title, ...(music ? { music } : {}) }
+  }
+  if (kind === 'video') {
+    const ref = normalizeVideoRef(raw)
+    return ref && { kind, mode: raw.mode === 'music' ? 'music' : 'video', ...ref }
   }
   if (kind === 'bible') {
     const code = asString(raw.code)

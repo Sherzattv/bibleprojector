@@ -167,7 +167,11 @@ export class SimpleView {
 
     const inner = el('sv-inner')
     box.appendChild(inner)
-    if (content.kind === 'note') {
+    if (content.kind === 'video') {
+      // Копия экрана на телефоне: ролик идёт на компьютере, здесь — его имя
+      inner.appendChild(this.caption('Ролик YouTube', s, 1.8))
+      inner.appendChild(this.text(content.title ?? '', s, [24, 3.5, 56], undefined))
+    } else if (content.kind === 'note') {
       inner.appendChild(this.caption(content.title, s, 1.8))
       inner.appendChild(this.text(content.text, s, [24, 3.5, 56], undefined))
     } else {
@@ -209,6 +213,11 @@ export class SimpleView {
       const line = el('')
       plate.appendChild(line)
       return this.rotate(line, content.announcements)
+    }
+    if (content.kind === 'video') {
+      plate.appendChild(el('sv-ref', 'Ролик YouTube'))
+      plate.appendChild(el('', content.title ?? ''))
+      return
     }
     const title = content.kind === 'slide' ? content.reference : content.title
     if (title && (s.showReference || content.kind === 'note')) plate.appendChild(el('sv-ref', title))

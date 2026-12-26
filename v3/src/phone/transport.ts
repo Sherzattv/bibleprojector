@@ -2,6 +2,7 @@
  * Нижняя панель пульта: что сделает большая кнопка, где припев, куда вернёт
  * «Назад». Чистые функции — покрыты tests/phone/transport.test.ts.
  */
+import type { ShowSource } from '../lib/show/show.svelte'
 
 export type MainAction =
   /** Показать подготовленный слайд: этот элемент ещё не на экране */
@@ -14,6 +15,8 @@ export type MainAction =
   /** Вернуть картинку после чёрного экрана */
   | { kind: 'unblack' }
   | { kind: 'end' }
+  /** Открыт ролик YouTube, показывает его компьютер */
+  | { kind: 'video'; state: 'ready' | 'playing' | 'paused' }
   /** Ничего не открыто */
   | { kind: 'none' }
 
@@ -79,4 +82,9 @@ export function firstLine(text: string): string {
       .map((l) => l.trim())
       .find(Boolean) ?? ''
   )
+}
+
+/** Кнопка, которая сразу выводит пункт: музыку не показывают, а включают */
+export function liveLabel(source: ShowSource): string {
+  return source.kind === 'video' && source.mode === 'music' ? 'Включить' : 'Показать'
 }

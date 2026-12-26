@@ -104,9 +104,19 @@ input:focus-visible {
   border-left-width: 1px;
 }
 
-.workspace-setlist > *,
-.workspace-library > * {
+.workspace-setlist > * {
   height: 100%;
+}
+
+/* Под библиотекой может стоять плеер музыки — она отдаёт ему место снизу */
+.workspace-library {
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-library > :first-child {
+  flex: 1;
+  min-height: 0;
 }
 
 /* Разделитель лежит поверх границы, а не занимает колонку в сетке: свои
@@ -265,6 +275,7 @@ input:focus-visible {
   .projector-button span,
   .projector-status span:last-child,
   .app-update span,
+  .youtube-button span,
   .app-clock {
     display: none;
   }

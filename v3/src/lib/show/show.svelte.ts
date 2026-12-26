@@ -15,11 +15,13 @@ import { screenSectionLabel, songBaseReference, splitSongSections } from '../son
 import { songLangOf } from '../songs/languages'
 import { stripMarkup } from '../utils/text'
 import type { PaletteId } from '../backgrounds/catalog'
+import type { VideoMode, VideoRef } from '../video/protocol'
 
 export type ShowSource =
   | { kind: 'song'; id: number }
   | { kind: 'bible'; code: string; chapter: number }
   | { kind: 'note'; title: string; text: string }
+  | ({ kind: 'video'; mode: VideoMode } & VideoRef)
 
 export interface ShowSlide {
   label: string
@@ -53,6 +55,11 @@ export function sameSource(a: ShowSource | null, b: ShowSource | null): boolean 
   if (a.kind === 'song') return b.kind === 'song' && a.id === b.id
   if (a.kind === 'bible') {
     return b.kind === 'bible' && a.code === b.code && a.chapter === b.chapter
+  }
+  if (a.kind === 'video') {
+    return (
+      b.kind === 'video' && a.videoId === b.videoId && a.start === b.start && a.mode === b.mode
+    )
   }
   return b.kind === 'note' && a.title === b.title && a.text === b.text
 }
@@ -274,6 +281,37 @@ class ShowState {
     this.slides = [{ label: 'Заметка', text, reference: title }]
     this.previewIdx = 0
     this.awaitingFirstGo = true
+  }
+
+  /** Ролик YouTube: слайд один и пустой — картинку покажет плеер */
+  loadVideo(ref: VideoRef, mode: VideoMode) {
+    this.itemBackground = null
+    this.kind = 'video'
+    this.verseCtx = null
+    this.source = { kind: 'video', mode, ...ref }
+    this.baseReference = ref.title
+    this.title = ref.title
+    this.subtitle = mode === 'music' ? 'Музыка с YouTube' : 'Видео с YouTube'
+    this.slides = [{ label: 'Видео', text: '', reference: ref.title }]
+    this.previewIdx = 0
+    this.awaitingFirstGo = true
+  }
+
+  /** Название ролика пришло от YouTube позже, чем его открыли */
+  renameVideo(videoId: string, title: string) {
+    const source = this.source
+    if (source?.kind !== 'video' || source.videoId !== videoId || source.title === title) return
+    const isLive = this.liveIdx === 0
+    this.source = { ...source, title }
+    this.baseReference = title
+    this.title = title
+    this.slides = [{ ...this.slides[0], reference: title }]
+    if (isLive) this.putOnAir(0)
+  }
+
+  /** Ролик из превью и есть тот, что в эфире */
+  get videoOnAir(): boolean {
+    return this.kind === 'video' && this.liveIdx === 0
   }
 
   /**

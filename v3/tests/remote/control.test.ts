@@ -12,6 +12,8 @@ import { RoomCore, type Peer, type PeerInfo } from '../../src/lib/remote/room-co
 import { commands } from '../../src/lib/show/commands.svelte'
 import { setlist } from '../../src/lib/show/setlist.svelte'
 import { show } from '../../src/lib/show/show.svelte'
+import { videoDeck } from '../../src/lib/video/deck.svelte'
+import { FALLBACK_TITLE } from '../../src/lib/video/protocol'
 
 /** Сервер отвечает на 5 с вперёд наших часов */
 const SKEW = 5000
@@ -261,6 +263,226 @@ describe('другой пульт того же экрана', () => {
     ready(true)
     await settle()
     expect(show.title).toBe('Первая')
+  })
+})
+
+describe('ролик YouTube и комната', () => {
+  const CLIP = { videoId: 'aaaaaaaaaaa', start: 0, title: 'Свидетельство' }
+  const puts = () => screen.got.filter((m) => m.t === 'air').length
+  const saved = () => structuredClone(world.data.get('air')) as any
+  const sync = (session: object) => {
+    const air = saved()
+    world.ws.onmessage({
+      data: JSON.stringify({ t: 'sync', rev: air.rev + 1, air: air.air, session: { ...air.session, ...session } }),
+    })
+  }
+  const status = (phase: 'playing' | 'buffering', time: number) =>
+    videoDeck.acceptScreen(
+      { session: videoDeck.screen.plan!.session, phase, time, duration: 60, asked: true, error: null, title: '' },
+      false,
+    )
+  const verse = {
+    open: { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 1, fresh: false },
+    air: {
+      kind: 'song',
+      source: { kind: 'song', id: 2 },
+      index: 0,
+      slide: { label: 'Куплет 1', text: 'раз', reference: 'Вторая' },
+    },
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('нет сети'))))
+    videoDeck.reset()
+    commands.openVideo(CLIP, 'video')
+    commands.go()
+    status('playing', 1)
+    await settle()
+  })
+  afterEach(() => {
+    videoDeck.reset()
+    vi.unstubAllGlobals()
+  })
+
+  it('телефон показал слайд — компьютер докладывает, что ролик ушёл, один раз', async () => {
+    expect(saved().session.video).toMatchObject({ air: 'shown', player: { videoId: CLIP.videoId } })
+    const before = puts()
+    sync(verse)
+    await settle()
+    expect(videoDeck.onAir).toBe(false)
+    expect(saved().session.video).toMatchObject({ air: null, player: null })
+    expect(saved().session.open.source).toEqual({ kind: 'song', id: 2 })
+    await settle()
+    expect(puts() - before).toBe(1)
+  })
+
+  it('идущий ролик комнату не тревожит, телефон принятое обратно не шлёт', async () => {
+    const before = puts()
+    for (let i = 2; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      status('playing', i)
+      flushSync()
+    }
+    expect(puts() - before).toBeLessThanOrEqual(1)
+    const { video } = saved().session
+    videoDeck.viewer = videoDeck.atComputer = true
+    await settle()
+    const mine = puts()
+    sync({ blackout: true, video })
+    await settle()
+    expect(show.blackout).toBe(true)
+    expect(videoDeck.remotePlayer).toMatchObject({ phase: 'playing' })
+    expect(puts()).toBe(mine)
+  })
+
+  it('пока открывается присланное, доклад плеера не возвращает в комнату прежний пункт', async () => {
+    let ready!: (ok: boolean) => void
+    ensure.mockImplementationOnce(() => new Promise<boolean>((r) => (ready = r)))
+    const before = puts()
+    sync({ open: verse.open })
+    await settle()
+    status('buffering', 5)
+    await settle()
+    expect(puts()).toBe(before)
+    ready(true)
+    await settle()
+    expect(show.title).toBe('Вторая')
+    expect(saved().session).toMatchObject({
+      open: { source: { kind: 'song', id: 2 } },
+      video: { player: { phase: 'buffering' } },
+    })
+  })
+})
+
+describe('телефон и компьютер одновременно', () => {
+  const CLIP = { videoId: 'aaaaaaaaaaa', start: 0, title: 'Свидетельство' }
+  const saved = () => structuredClone(world.data.get('air')) as any
+  const sync = (session: object) => {
+    const air = saved()
+    world.ws.onmessage({
+      data: JSON.stringify({ t: 'sync', rev: air.rev + 1, air: air.air, session: { ...air.session, ...session } }),
+    })
+  }
+  const status = (phase: 'playing' | 'buffering', time: number) =>
+    videoDeck.acceptScreen(
+      { session: videoDeck.screen.plan!.session, phase, time, duration: 60, asked: true, error: null, title: '' },
+      false,
+    )
+  let n = 0
+  const ask = (command: object, target: object | null = { videoId: CLIP.videoId, role: 'screen' }) => ({
+    ...saved().session.video,
+    asks: [{ id: `ask${++n}`, at: Date.now() + SKEW, target, command }],
+  })
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('нет сети'))))
+    videoDeck.reset()
+    commands.openVideo(CLIP, 'video')
+    commands.go()
+    status('playing', 1)
+    await settle()
+  })
+  afterEach(() => {
+    videoDeck.reset()
+    vi.unstubAllGlobals()
+  })
+
+  it('доклад плеера разминулся с нажатием на телефоне — побеждает нажатие', async () => {
+    const open = { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 1, fresh: true }
+    status('buffering', 5)
+    flushSync()
+    // Подтверждение доклада ещё не пришло
+    sync({ open })
+    await settle()
+    expect(show.title).toBe('Вторая')
+    expect(saved().session.open.source).toEqual({ kind: 'song', id: 2 })
+    expect(saved().session.video.player.phase).toBe('buffering')
+  })
+
+  it('оператор в этот миг сделал своё: оно остаётся, но пауза с телефона не теряется', async () => {
+    const video = ask({ type: 'pause' })
+    commands.openSong(1)
+    flushSync()
+    sync({ video })
+    await settle()
+    expect(show.title).toBe('Первая')
+    expect(videoDeck.airVideo).toBe('paused')
+  })
+
+  it('два телефона подряд: просьба первого не пропадает, пока грузится присланное', async () => {
+    let ready!: (ok: boolean) => void
+    ensure.mockImplementationOnce(() => new Promise<boolean>((r) => (ready = r)))
+    const video = ask({ type: 'pause' })
+    sync({ open: { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 0, fresh: true }, video })
+    sync({ blackout: true })
+    ready(true)
+    await settle()
+    expect(show.blackout).toBe(true)
+    expect(videoDeck.airVideo).toBe('paused')
+  })
+
+  it('просьба о ролике, который уже сменился, ни на что не влияет', async () => {
+    const wrong = (video: any) => ({ ...video, player: { ...video.player, phase: 'paused' } })
+    const others = [
+      { videoId: 'bbbbbbbbbbb', role: 'screen' },
+      // Тот же ролик, но телефон видел его музыкой в пульте
+      { videoId: CLIP.videoId, role: 'desk' },
+      // Вкладка телефона прежней версии: о чём просьба, неизвестно
+      null,
+    ]
+    for (const target of others) {
+      for (const command of [{ type: 'pause' }, { type: 'toggle' }, { type: 'skip', by: 10 }, { type: 'stop' }]) {
+        sync({ video: wrong(ask(command, target)) })
+        await settle()
+        expect(videoDeck.airVideo).toBe('shown')
+        expect(videoDeck.screen.plan!.seek).toBeNull()
+        // Телефон уже нарисовал у себя паузу — доклад возвращает ему правду
+        expect(saved().session.video).toMatchObject({ asks: [], player: { phase: 'playing' } })
+      }
+    }
+    // Громкость общая — ей всё равно, какой ролик
+    sync({ video: ask({ type: 'volume', value: 25 }, null) })
+    await settle()
+    expect(videoDeck.volume).toBe(25)
+    sync({ video: ask({ type: 'stop' }) })
+    await settle()
+    expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('«Показать», когда на компьютере уже открыли другой ролик: отказ, в зале прежнее', async () => {
+    const other = { videoId: 'bbbbbbbbbbb', start: 0, title: 'Другой' }
+    commands.player({ type: 'stop' })
+    commands.openVideo(other, 'video')
+    await settle()
+    for (const target of [{ videoId: CLIP.videoId, role: 'screen' }, { videoId: other.videoId, role: 'desk' }]) {
+      sync({ video: ask({ type: 'show' }, target) })
+      await settle()
+      expect(videoDeck.onAir).toBe(false)
+      expect(saved().session.video.reply.text).toMatch(/уже открыто другое/)
+    }
+    sync({ video: ask({ type: 'show' }, { videoId: other.videoId, role: 'screen' }) })
+    await settle()
+    expect(videoDeck.screen.ref).toEqual(other)
+    expect(videoDeck.onAir).toBe(true)
+  })
+
+  it('телефон прислал пункт без названия, а здесь оно известно — в комнату уходит настоящее', async () => {
+    // Как подключает пульт на компьютере (video/wire)
+    videoDeck.onTitle = (id, title) => {
+      show.renameVideo(id, title)
+      setlist.renameVideo(id, title)
+    }
+    videoDeck.lookup = { videoId: CLIP.videoId, result: 'found', title: CLIP.title, author: '' }
+    const bare = { ...CLIP, title: FALLBACK_TITLE, kind: 'video', mode: 'video' }
+    sync({
+      setlist: [bare],
+      open: { source: bare, label: FALLBACK_TITLE, preview: 0, fresh: true },
+    })
+    await settle()
+    expect(show.title).toBe(CLIP.title)
+    expect(saved().session.open.source.title).toBe(CLIP.title)
+    expect(saved().session.setlist[0].title).toBe(CLIP.title)
+    videoDeck.onTitle = null
   })
 })
 

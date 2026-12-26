@@ -10,9 +10,15 @@ export interface Channel {
 }
 
 import { MEDIA_SLOTS, isMediaPayload, type MediaPayload, type MediaSlot } from '../media/protocol'
+import {
+  normalizePlayerStatus,
+  normalizeVideoPlan,
+  type PlayerStatus,
+  type VideoPlan,
+} from '../video/protocol'
 
 /** Команды пульта окну проектора */
-export type DisplayCommand = 'fullscreen' | 'close' | 'reload'
+export type DisplayCommand = 'fullscreen' | 'close' | 'reload' | 'ask-sound'
 
 interface LinkMsg {
   type:
@@ -24,6 +30,7 @@ interface LinkMsg {
     | 'fullscreen-failed'
     | 'media-request'
     | 'media'
+    | 'video-status'
   content?: unknown
   settings?: unknown
   cmd?: DisplayCommand
@@ -37,6 +44,14 @@ interface LinkMsg {
   slot?: MediaSlot
   /** Сам файл — ответ пульта на media-request */
   media?: MediaPayload
+  /** Ролик YouTube для плеера экрана — едет вместе с состоянием */
+  video?: unknown
+  /** Доклад плеера экрана */
+  status?: unknown
+  /** Разрешит ли браузер экрану звук без нажатия в самом окне */
+  sound?: boolean
+  /** Экран открыт браузером через Presentation API */
+  presentation?: boolean
 }
 
 /** Сторона контроллера */
@@ -46,19 +61,27 @@ export class ProjectorLink {
   displayFullscreen = $state(false)
   /** Контраст текста с живым фоном по замеру экрана; null — фона нет или не мерили */
   displayContrast = $state<number | null>(null)
+  /** Может ли экран включить звук без нажатия на нём; null — не сообщил */
+  displaySound = $state<boolean | null>(null)
+  /** Экран открыт через диалог Chrome: отдельный профиль, без входа в YouTube */
+  displayPresentation = $state(false)
   /** Экран поздоровался: окно загрузилось и готово принимать команды */
   onReady: (() => void) | null = null
   /** Экран не смог развернуться даже с переданным правом — тихо промолчать нельзя */
   onFullscreenFailed: ((reason?: string) => void) | null = null
   /** Экрану нужен свой файл оператора (фон или логотип) */
   onMediaRequest: ((slot: MediaSlot) => void) | null = null
+  /** Плеер на экране сообщил о себе */
+  onVideoStatus: ((status: PlayerStatus) => void) | null = null
+  /** План ролика для только что открытого экрана — с того места, где он был */
+  videoOnHello: (() => VideoPlan | null) | null = null
 
   private channel: Channel
   private pingIntervalMs: number
   private timeoutMs: number
   private timer: ReturnType<typeof setInterval> | null = null
   private lastAlive = -Infinity
-  private lastState: { content: unknown; settings: unknown } | null = null
+  private lastState: { content: unknown; settings: unknown; video?: VideoPlan | null } | null = null
 
   constructor(channel: Channel, opts: { pingIntervalMs?: number; timeoutMs?: number } = {}) {
     this.channel = channel
@@ -74,8 +97,7 @@ export class ProjectorLink {
       if (Date.now() - this.lastAlive > this.timeoutMs) {
         this.connected = false
         // Об экране, который молчит, мы ничего не знаем — в том числе про fullscreen
-        this.displayFullscreen = false
-        this.displayContrast = null
+        this.forgetDisplay()
       }
     }, this.pingIntervalMs)
   }
@@ -83,6 +105,13 @@ export class ProjectorLink {
   stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+  }
+
+  private forgetDisplay() {
+    this.displayFullscreen = false
+    this.displayContrast = null
+    this.displaySound = null
+    this.displayPresentation = false
   }
 
   /**
@@ -93,13 +122,12 @@ export class ProjectorLink {
   markDisconnected() {
     this.lastAlive = -Infinity
     this.connected = false
-    this.displayFullscreen = false
-    this.displayContrast = null
+    this.forgetDisplay()
   }
 
-  sendState(content: unknown, settings: unknown) {
-    this.lastState = { content, settings }
-    this.channel.post({ type: 'state', content, settings })
+  sendState(content: unknown, settings: unknown, video?: VideoPlan | null) {
+    this.lastState = video === undefined ? { content, settings } : { content, settings, video }
+    this.channel.post({ type: 'state', ...this.lastState })
   }
 
   /** Свой файл в ответ на запрос экрана. Не кэшируется в lastState: большой */
@@ -120,6 +148,8 @@ export class ProjectorLink {
     else if (typeof msg.contrast === 'number' && Number.isFinite(msg.contrast)) {
       this.displayContrast = msg.contrast
     }
+    if (typeof msg.sound === 'boolean') this.displaySound = msg.sound
+    if (typeof msg.presentation === 'boolean') this.displayPresentation = msg.presentation
   }
 
   private onMessage(msg: LinkMsg) {
@@ -129,13 +159,21 @@ export class ProjectorLink {
       // Экран открылся (возможно, позже нас) — он жив, и ему нужно текущее состояние
       this.markAlive(msg)
       if (this.lastState) {
-        this.channel.post({ type: 'state', ...this.lastState })
+        const video = this.videoOnHello?.()
+        this.channel.post({
+          type: 'state',
+          ...this.lastState,
+          ...(video === undefined ? {} : { video }),
+        })
       }
       this.onReady?.()
     } else if (msg.type === 'fullscreen-failed') {
       this.onFullscreenFailed?.(msg.reason)
     } else if (msg.type === 'media-request' && MEDIA_SLOTS.includes(msg.slot as MediaSlot)) {
       this.onMediaRequest?.(msg.slot as MediaSlot)
+    } else if (msg.type === 'video-status') {
+      const status = normalizePlayerStatus(msg.status)
+      if (status) this.onVideoStatus?.(status)
     }
   }
 }
@@ -144,6 +182,8 @@ export class ProjectorLink {
 export class DisplayReceiver {
   content = $state<unknown>({ kind: 'empty' })
   settings = $state<unknown | null>(null)
+  /** Ролик для плеера: приходит и заранее, пока он ещё в превью у пульта */
+  video = $state.raw<VideoPlan | null>(null)
   /**
    * Развёрнут ли экран. Поле обычное, не рантайм-состояние: его пишет
    * страница проектора, а читаем мы только в ответ на ping.
@@ -151,6 +191,9 @@ export class DisplayReceiver {
   fullscreen = false
   /** Последний замер контраста живого фона — тоже едет с pong */
   contrast: number | null = null
+  /** Может ли этот экран включить звук и как он открыт — тоже для пульта */
+  sound: boolean | undefined = undefined
+  presentation: boolean | undefined = undefined
   /** Пульт прислал команду — исполняет страница проектора */
   onCommand: ((cmd: DisplayCommand) => void) | null = null
   /** Пришёл свой файл оператора */
@@ -170,7 +213,27 @@ export class DisplayReceiver {
    * соединение поднимается позже, и стартовое hello ушло в пустоту.
    */
   hello() {
-    this.channel.post({ type: 'hello', fullscreen: this.fullscreen, contrast: this.contrast })
+    this.channel.post({ type: 'hello', ...this.vitals() })
+  }
+
+  /** Состояние окна, которое едет с каждым признаком жизни */
+  private vitals() {
+    return {
+      fullscreen: this.fullscreen,
+      contrast: this.contrast,
+      ...(this.sound === undefined ? {} : { sound: this.sound }),
+      ...(this.presentation === undefined ? {} : { presentation: this.presentation }),
+    }
+  }
+
+  /** Сообщить о себе не дожидаясь пинга: например, звук только что разрешили */
+  reportVitals() {
+    this.channel.post({ type: 'pong', ...this.vitals() })
+  }
+
+  /** Доклад плеера YouTube */
+  reportVideo(status: PlayerStatus) {
+    this.channel.post({ type: 'video-status', status })
   }
 
   /** Попросить у пульта свой файл оператора */
@@ -189,14 +252,11 @@ export class DisplayReceiver {
 
   private onMessage(msg: LinkMsg) {
     if (msg.type === 'ping') {
-      this.channel.post({
-        type: 'pong',
-        fullscreen: this.fullscreen,
-        contrast: this.contrast,
-      })
+      this.reportVitals()
     } else if (msg.type === 'state') {
       this.content = msg.content
       this.settings = msg.settings ?? null
+      this.video = normalizeVideoPlan(msg.video)
     } else if (msg.type === 'cmd' && msg.cmd) {
       this.onCommand?.(msg.cmd)
     } else if (msg.type === 'media' && isMediaPayload(msg.media)) {

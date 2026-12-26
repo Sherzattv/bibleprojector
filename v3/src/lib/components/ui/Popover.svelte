@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { untrack, type Snippet } from 'svelte'
   import { dismissable } from '../../ui/dismiss'
+  import { overlays } from '../../ui/overlays.svelte'
   import { popoverSurface } from './styles'
 
   /**
@@ -32,6 +33,9 @@
   }: Props = $props()
 
   const close = () => (open = false)
+  $effect(() => {
+    if (open) return untrack(() => overlays.enter())
+  })
   const toggle = () => (open = !open)
   const position = $derived(placement === 'below' ? 'top-9 right-0' : 'bottom-9 left-0')
 </script>

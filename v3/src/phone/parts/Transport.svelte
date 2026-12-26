@@ -3,6 +3,7 @@
   import { serviceScreen } from '../../lib/projection/service-screen.svelte'
   import { setlist } from '../../lib/show/setlist.svelte'
   import { show } from '../../lib/show/show.svelte'
+  import { videoDeck } from '../../lib/video/deck.svelte'
   import type { PhoneActions } from '../actions.svelte'
   import { firstLine } from '../transport'
 
@@ -38,6 +39,15 @@
           note: setlist.items[main.index]?.title ?? '',
           tone: 'bg-[#2f62cf]',
         }
+      case 'video': {
+        const music = show.source?.kind === 'video' && show.source.mode === 'music'
+        const title = { ready: music ? 'Включить музыку' : 'Показать ролик', playing: 'Пауза', paused: 'Продолжить' }
+        return {
+          title: videoDeck.pending ? 'Запускаю…' : title[main.state],
+          note: show.title,
+          tone: main.state === 'playing' ? 'bg-[#2f62cf]' : 'bg-go-deep',
+        }
+      }
       case 'end':
         return { title: 'Последний слайд', note: show.title, tone: 'bg-active' }
       default:
@@ -75,7 +85,7 @@
   >
   <button
     class="h-16 min-w-0 flex-1 short:h-14 rounded-md px-4 text-left text-white {button.tone}"
-    disabled={main.kind === 'none' || main.kind === 'end'}
+    disabled={main.kind === 'none' || main.kind === 'end' || (main.kind === 'video' && videoDeck.pending)}
     data-testid="main-action"
     onclick={() => actions.runMain()}
   >

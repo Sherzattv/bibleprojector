@@ -163,3 +163,21 @@ describe('resolveHotkey — открытая панель или диалог', 
     ).toBe('focus-search')
   })
 })
+
+describe('ролик в эфире', () => {
+  const key = (k: string, video = true) =>
+    resolveHotkey({ key: k, code: k === ' ' ? 'Space' : k, target: null, video })
+  it('стрелки ведут ролик, остальные клавиши прежние', () => {
+    expect(key('ArrowRight')).toBe('seek-forward')
+    expect(key('ArrowLeft')).toBe('seek-back')
+    expect(key('ArrowUp')).toBe('volume-up')
+    expect(key('ArrowDown')).toBe('volume-down')
+    expect(key(' ')).toBe('go')
+    expect(key('b')).toBe('blackout')
+    expect(key('Escape')).toBe('clear')
+  })
+  it('без ролика стрелки листают слайды', () => {
+    expect(key('ArrowRight', false)).toBe('next')
+    expect(key('ArrowUp', false)).toBe('prev')
+  })
+})

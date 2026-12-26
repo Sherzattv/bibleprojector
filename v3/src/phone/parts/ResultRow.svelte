@@ -8,8 +8,10 @@
     /** Палец на строке: пора готовить тексты */
     ontouch?: () => void
     current?: boolean
+    /** Что сделает правая кнопка: музыку не показывают, а включают */
+    action?: string
   }
-  let { title, note, onopen, onlive, ontouch, current = false }: Props = $props()
+  let { title, note, onopen, onlive, ontouch, current = false, action = 'Показать' }: Props = $props()
 </script>
 
 <div class="flex shrink-0 items-stretch gap-1.5">
@@ -23,7 +25,7 @@
     <span class="block truncate font-semibold">{title}</span>
     <span class="block truncate text-sm text-muted">{note}</span>
   </button>
-  <button class="w-20 shrink-0 rounded-md bg-go-deep text-sm font-semibold text-white" aria-label="Показать: {title}" onpointerdown={ontouch} onclick={onlive}>
-    Показать
+  <button class="w-20 shrink-0 rounded-md bg-go-deep text-sm font-semibold text-white" aria-label="{action}: {title}" onpointerdown={ontouch} onclick={onlive}>
+    {action}
   </button>
 </div>

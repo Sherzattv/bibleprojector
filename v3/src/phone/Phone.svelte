@@ -10,6 +10,7 @@
   import { setlist } from '../lib/show/setlist.svelte'
   import { show } from '../lib/show/show.svelte'
   import { ui } from '../lib/ui/notices.svelte'
+  import { videoDeck } from '../lib/video/deck.svelte'
   import { PhoneActions, itemSource, type Tab } from './actions.svelte'
   import { markBorrowed, readPairing, telegramStart } from './pairing'
   import { PhoneSearch } from './search.svelte'
@@ -20,6 +21,7 @@
   import Entry from './parts/Entry.svelte'
   import Look from './parts/Look.svelte'
   import OrderTab from './parts/OrderTab.svelte'
+  import PlayerStrip from './parts/PlayerStrip.svelte'
   import Saver from './parts/Saver.svelte'
   import SearchTab from './parts/SearchTab.svelte'
   import Sheet from './parts/Sheet.svelte'
@@ -34,6 +36,9 @@
    * Пульт на телефоне. Вся логика эфира — та же, что на компьютере; здесь
    * раскладка под большой палец: важное внизу, экран зала — полоской сверху.
    */
+  // Плееров у телефона нет: ролик YouTube показывает компьютер, телефон просит
+  videoDeck.viewer = true
+
   const pairing = readPairing(telegramStart(location.search, location.hash) || location.hash)
   const parts = new PartsStore(data, '/app/data/')
   const search = new PhoneSearch()
@@ -62,6 +67,11 @@
         },
       })
     : null
+
+  $effect(() => {
+    videoDeck.atComputer = control?.screen.mode === 'computer'
+    videoDeck.reachable = control?.link === 'online' && control.screen.online
+  })
 
   // Связь и данные — параллельно: пульт виден сразу, как готово и то и другое
   $effect(() => {
@@ -173,6 +183,7 @@
     <!-- Пока открыта клавиатура, место нужно результатам поиска -->
     {#if !typing}
       <div class="safe-bottom shrink-0 border-t border-stroke bg-panel px-3 pt-2 short:pt-1.5">
+        <PlayerStrip {actions} />
         <Transport
           {actions}
           main={actions.tab === 'slides'}

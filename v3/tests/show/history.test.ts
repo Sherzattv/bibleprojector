@@ -99,3 +99,14 @@ describe('history — ёмкость и очистка', () => {
     expect(restored.items).toEqual([{ ...bible(16), at: 123 }])
   })
 })
+
+describe('ролики YouTube в истории', () => {
+  it('переживают перезагрузку, битые отбрасываются', () => {
+    const store = createMemoryStore()
+    const h = new HistoryStore(store)
+    const source = { kind: 'video' as const, mode: 'video' as const, videoId: 'M7lc1UVf-VE', start: 3, title: 'Ролик' }
+    h.push({ title: 'Ролик', reference: 'Ролик', source, at: 1 })
+    h.push({ title: 'Битый', reference: 'Битый', source: { ...source, videoId: 'x' }, at: 2 })
+    expect(new HistoryStore(store).items.map((i) => i.source)).toEqual([source])
+  })
+})

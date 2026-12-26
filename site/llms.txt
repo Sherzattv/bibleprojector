@@ -4,8 +4,8 @@
 Bible Projector — PWA-система для трансляции библейских стихов, песен и заметок на экран или проектор. Пульт управления и отдельный экран для зала на компьютере работают оффлайн. Экраном на телевизоре можно управлять с телефона по QR-коду.
 
 ## Current Version
-- Active development: 3.5.0 (`v3/`)
-- Production: 3.5.0
+- Active development: 3.6.0 (`v3/`)
+- Production: 3.6.0
 
 ## Primary URLs
 - https://bibleprojector.kz/ — landing page
