@@ -261,9 +261,12 @@ test('экран перезагрузили: звук ждёт нажатия, �
   const display = await openDisplay(page)
   await pasteLink(page, VIDEO.ok, 6)
   await page.keyboard.press('Space')
-  await expect.poll(() => playing(display)).toBe(true)
-  await display.waitForTimeout(1000)
+  // В окно экрана не заглядываем: для браузера это нажатие, и оно даёт звук
+  await expect(bar(page)).toContainText('0:08')
 
+  // Мгновенный плеер успевает запуститься, пока Chrome ещё помнит прежнюю
+  // страницу, и звук то есть, то нет. У настоящего на дорогу уходит больше
+  yt.delay = 600
   await display.reload()
   await expect(bar(page)).toContainText('браузер не дал включить звук на экране')
   await expect(player(display)).toBeHidden()
@@ -277,7 +280,7 @@ test('экран перезагрузили: звук ждёт нажатия, �
   await expect.poll(() => player(display).isVisible()).toBe(true)
   await expectOnlyVideo(display)
   await expect(checks(page)).toContainText('Звук на экране разрешён')
-  expect(await time(display)).toBeGreaterThanOrEqual(6.5)
+  expect(await time(display)).toBeGreaterThanOrEqual(8)
 })
 
 test('пульт перезагрузили посреди ролика: зал этого не замечает', async ({ page }) => {

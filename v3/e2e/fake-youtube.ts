@@ -114,10 +114,12 @@ export interface FakeYouTube {
   down: boolean
   /** Вырезать Referer, как это делают некоторые расширения */
   stripReferer: boolean
+  /** Скрипт YouTube едет по сети столько миллисекунд: настоящий мгновенным не бывает */
+  delay: number
 }
 
 export async function fakeYouTube(context: BrowserContext): Promise<FakeYouTube> {
-  const fake: FakeYouTube = { apiLoads: 0, embeds: [], down: false, stripReferer: false }
+  const fake: FakeYouTube = { apiLoads: 0, embeds: [], down: false, stripReferer: false, delay: 0 }
   await context.route(/^https:\/\/i\.ytimg\.com\//, (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
@@ -129,6 +131,7 @@ export async function fakeYouTube(context: BrowserContext): Promise<FakeYouTube>
     if (fake.down) return route.abort('internetdisconnected')
     if (url.pathname === '/iframe_api') {
       fake.apiLoads++
+      if (fake.delay) await new Promise((r) => setTimeout(r, fake.delay))
       return route.fulfill({ contentType: 'text/javascript', body: API })
     }
     if (url.pathname === '/fake/clip.webm') {
