@@ -29,6 +29,9 @@
   )
   const alarm = $derived(waiting || player?.phase === 'error' || player?.phase === 'blocked')
   let volumeOpen = $state(false)
+  /** Палец на ползунке: просим один раз, когда отпустят, а не десятки раз в пути */
+  let dragged = $state<number | null>(null)
+  const volume = $derived(dragged ?? player?.volume ?? 0)
   // Ушли на другую вкладку или ролик сменился — снова главные кнопки
   const place = $derived(`${actions.tab} ${player?.role} ${player?.videoId}`)
   $effect(() => {
@@ -91,10 +94,14 @@
           step="5"
           class="h-11 min-w-0 flex-1 accent-accent scheme-dark"
           aria-label="Громкость"
-          value={player.volume}
-          oninput={(e) => videoDeck.ask({ type: 'volume', value: e.currentTarget.valueAsNumber })}
+          value={volume}
+          oninput={(e) => (dragged = e.currentTarget.valueAsNumber)}
+          onchange={(e) => {
+            actions.player({ type: 'volume', value: e.currentTarget.valueAsNumber })
+            dragged = null
+          }}
         />
-        <span class="w-11 shrink-0 text-right text-sm tabular-nums">{player.volume}%</span>
+        <span class="w-11 shrink-0 text-right text-sm tabular-nums">{volume}%</span>
         <button class="{button} shrink-0 px-3" onclick={() => (volumeOpen = false)}>Готово</button>
       </div>
     {:else}

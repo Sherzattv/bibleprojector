@@ -384,16 +384,15 @@ export class VideoDeck {
 
   // ─── Телефон ───────────────────────────────────────────────────────
 
-  /** Телефон просит компьютер. false — просить некого, просьба не ушла */
-  ask(command: RemoteCommand, onSilence?: () => void): boolean {
+  /**
+   * Телефон просит компьютер о ролике target. false — просить некого,
+   * просьба не ушла
+   */
+  ask(command: RemoteCommand, target: string | null, onSilence?: () => void): boolean {
     if (!this.viewer || !this.reachable) return false
     const now = Date.now()
     const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    // Ползунок громкости шлёт десятки значений — важно только последнее
-    const kept = freshAsks(this.asks, now).filter(
-      (a) => command.type !== 'volume' || a.command.type !== 'volume',
-    )
-    this.asks = [...kept, { id, at: now, command }]
+    this.asks = [...freshAsks(this.asks, now), { id, at: now, target, command }]
     if (this.remotePlayer) this.remotePlayer = optimistic(this.remotePlayer, command, now)
     if (command.type === 'show') {
       this.pending = true
@@ -413,6 +412,11 @@ export class VideoDeck {
     this.waiting = null
     if (this.waitTimer) clearTimeout(this.waitTimer)
     this.waitTimer = null
+  }
+
+  /** Телефон прислал пункт под запасным именем, а настоящее здесь уже знают */
+  retitle() {
+    if (this.lookup?.result === 'found') this.name(this.lookup.videoId, this.lookup.title)
   }
 
   /** Просьбы, которых ещё не выполняли и которые не устарели */

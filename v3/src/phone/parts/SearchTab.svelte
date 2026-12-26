@@ -11,6 +11,8 @@
   import { songLangInfo, songLangOf } from '../../lib/songs/languages'
   import { countLabel } from '../../lib/utils/format'
   import { stripMarkup } from '../../lib/utils/text'
+  import { videoDeck } from '../../lib/video/deck.svelte'
+  import { viewerText } from '../../lib/video/messages'
   import { FALLBACK_TITLE } from '../../lib/video/protocol'
   import { formatTime, parseYouTubeLink } from '../../lib/video/youtube-url'
   import type { PhoneActions } from '../actions.svelte'
@@ -72,7 +74,7 @@
 
   const rows = $derived.by((): Row[] => {
     if (youtube) {
-      if (youtube.kind !== 'video') return []
+      if (youtube.kind !== 'video' || !videoDeck.atComputer) return []
       const ref = { videoId: youtube.videoId, start: youtube.start, title: FALLBACK_TITLE }
       const from = youtube.start ? `, с ${formatTime(youtube.start)}` : ''
       return (['video', 'music'] as const).map((mode) => ({
@@ -164,8 +166,8 @@
     <div class="mt-auto"></div>
     {#if list.length}
       <p class="px-1 text-xs text-muted">{hint}</p>
-    {:else if youtube?.kind === 'unsupported'}
-      <p class="px-1 pb-2 text-muted">{youtube.reason}</p>
+    {:else if youtube}
+      <p class="px-1 pb-2 text-muted" role="note">{youtube.kind === 'unsupported' ? youtube.reason : viewerText(false, 'video')}</p>
     {:else if parsed}
       <p class="px-1 pb-2 text-muted">В этой книге {countLabel(chapters.length, ['глава', 'главы', 'глав'])}.</p>
     {:else if query.trim()}

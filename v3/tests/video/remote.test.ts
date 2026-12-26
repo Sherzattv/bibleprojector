@@ -56,7 +56,7 @@ describe('нажатие на телефоне', () => {
     expect(optimistic(player({ phase: 'paused' }), { type: 'toggle' }, T)).toMatchObject({ phase: 'starting' })
   })
   it('устаревшее и из будущего не выполняется', () => {
-    const ask = (at: number) => ({ id: String(at), at, command: { type: 'show' as const } })
+    const ask = (at: number) => ({ id: String(at), at, target: 'aaaaaaaaaaa', command: { type: 'show' as const } })
     const list = [ask(T - ASK_TTL_MS - 1), ask(T - 1000), ask(T + 60_000)]
     expect(freshAsks(list, T).map((a) => a.at)).toEqual([T - 1000])
   })
@@ -69,7 +69,7 @@ describe('по сети', () => {
       player: player(),
       obstacle: null,
       reply: { id: 'a', text: null },
-      asks: [{ id: 'b', at: T, command: { type: 'skip' as const, by: 10 } }],
+      asks: [{ id: 'b', at: T, target: 'aaaaaaaaaaa', command: { type: 'skip' as const, by: 10 } }],
     }
     const sent = JSON.parse(JSON.stringify(shiftReport(report, 5000)))
     expect(sent.player.at).toBe(T + 5000)

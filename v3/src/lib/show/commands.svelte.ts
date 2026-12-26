@@ -113,23 +113,25 @@ export function openVideoObstacle(): string | null {
 function askToShow(mode: VideoMode): string | null {
   if (!videoDeck.atComputer) return viewerText(false, mode)
   const silent = 'Компьютер не ответил. Проверьте, открыт ли на нём пульт, и нажмите ещё раз.'
-  return videoDeck.ask({ type: 'show' }, () => ui.notify(silent)) ? null : silent
+  const target = show.source?.kind === 'video' ? show.source.videoId : null
+  return videoDeck.ask({ type: 'show' }, target, () => ui.notify(silent)) ? null : silent
 }
 
 /** Компьютер выполняет просьбы телефона — каждую один раз и только свежие */
 export function performAsks(asks: readonly Ask[]): void {
   if (videoDeck.viewer) return
-  for (const { id, command } of videoDeck.takeAsks(asks)) {
-    if (command.type === 'show') videoDeck.answerAsk(id, showOpenVideo())
+  for (const { id, target, command } of videoDeck.takeAsks(asks)) {
+    if (command.type === 'show') videoDeck.answerAsk(id, showOpenVideo(target))
     else if (command.type === 'first-slide') startLinkedMusic()
-    else commands.player(command)
+    // Пока просьба ехала, ролик мог смениться: «Стоп» был не этому
+    else if (target === videoDeck.active?.ref?.videoId) commands.player(command)
   }
 }
 
 /** «Показать» с телефона: уже идущий ролик не останавливает, чёрный экран снимает */
-function showOpenVideo(): string | null {
+function showOpenVideo(target: string | null): string | null {
   const source = show.source
-  if (source?.kind !== 'video') return 'На компьютере уже открыто другое. Откройте ролик ещё раз.'
+  if (source?.kind !== 'video' || source.videoId !== target) return 'На компьютере уже открыто другое. Откройте ролик ещё раз.'
   if (show.blackout) show.toggleBlackout()
   const slot = source.mode === 'music' ? videoDeck.desk : videoDeck.screen
   const mine = source.mode === 'music' ? slot.holds(source) : show.videoOnAir
@@ -261,7 +263,7 @@ export const commands = {
   /** Команда плееру — от кнопок, клавиш или другого пульта */
   player(command: PlayerCommand): void {
     if (videoDeck.viewer) {
-      if (!videoDeck.ask(command)) ui.notify('Нет связи с компьютером. Нажмите ещё раз, когда она вернётся.')
+      if (!videoDeck.ask(command, videoDeck.remotePlayer?.videoId ?? null)) ui.notify('Нет связи с компьютером. Нажмите ещё раз, когда она вернётся.')
       return
     }
     if (command.type !== 'stop') {

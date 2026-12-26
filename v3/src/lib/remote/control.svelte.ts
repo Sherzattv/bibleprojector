@@ -15,6 +15,8 @@ import {
   type EnsureSource,
   type Session,
 } from './session.svelte'
+import { performAsks } from '../show/commands.svelte'
+import { videoDeck } from '../video/deck.svelte'
 
 /** Пульт меняет ползунок десятки раз в секунду — экрану столько не нужно */
 const SEND_GAP_MS = 70
@@ -74,8 +76,12 @@ export class RemoteControl {
   private sentN = 0
   private entered = false
   private applying = 0
-  /** Открываем присланный пункт: всё, кроме ролика, что комната уже знает */
-  private opening: string | null = null
+  /** То же без доклада плеера: по нему видно, действовал ли человек */
+  private knownRest = ''
+  /** В неподтверждённом есть действие человека, а не только доклад плеера */
+  private actioned = false
+  /** Открываем присланный пункт — доклад плеера подождёт */
+  private opening = false
   private gapTimer: ReturnType<typeof setTimeout> | null = null
   private again = false
   private unwatch: (() => void) | null = null
@@ -166,13 +172,20 @@ export class RemoteControl {
   private publish(): void {
     const snap = this.snapshot()
     if (!this.entered) return
-    const json = JSON.stringify(snap)
-    if (json === this.known) return
+    if (JSON.stringify(snap) === this.known) return
+    const byHand = videoDeck.viewer || withoutReport(snap) !== this.knownRest
     // Плеер докладывает сам по себе. Пока присланный пункт не открыт, доклад
     // увёз бы в комнату прежний — подождёт до конца
-    if (this.opening !== null && withoutReport(snap) === this.opening) return
-    this.known = json
+    if (this.opening && !byHand) return
+    if (byHand) this.actioned = true
+    this.agree(snap)
     this.flush(snap)
+  }
+
+  /** Комната знает (или вот-вот узнает) это состояние */
+  private agree(snap: Snapshot): void {
+    this.known = JSON.stringify(snap)
+    this.knownRest = withoutReport(snap)
   }
 
   private snapshot(): Snapshot {
@@ -185,11 +198,12 @@ export class RemoteControl {
       this.again = true
       return
     }
+    this.again = false
     this.put(snap)
     this.gapTimer = setTimeout(() => {
       this.gapTimer = null
-      if (!this.again) return
-      this.again = false
+      // Открываем присланное: отправит apply(), когда закончит
+      if (!this.again || (this.opening && !this.actioned)) return
       this.flush(this.snapshot())
     }, SEND_GAP_MS)
   }
@@ -213,15 +227,17 @@ export class RemoteControl {
         return
       case 'ok':
         this.rev = m.rev as number
-        if (m.n === this.sentN && !this.again) this.unsent = false
+        if (m.n === this.sentN && !this.again) this.unsent = this.actioned = false
         return
       case 'seen':
         this.seen = m.rev as number
         return
       case 'sync':
         this.rev = m.rev as number
-        // Своё изменение ещё в пути: оно новее, комната отдаст его всем
-        if (!this.unsent) this.apply(m)
+        // Своё изменение ещё в пути: оно новее, комната отдаст его всем.
+        // Доклад плеера — не изменение: нажатие на телефоне важнее него
+        if (this.unsent && this.actioned) this.obey(m)
+        else this.apply(m)
         return
       case 'screen':
         this.screen = m.screen as ScreenInfo
@@ -262,40 +278,52 @@ export class RemoteControl {
 
     // Без связи оператор что-то успел сделать — это новее того, что в комнате.
     // В пустую комнату отдаём своё: порядок служения уже может быть собран
-    if (this.unsent || empty) {
+    if ((this.unsent && this.actioned) || empty) {
       const snap = this.snapshot()
-      this.known = JSON.stringify(snap)
-      this.unsent = true
+      this.agree(snap)
+      this.unsent = this.actioned = true
       this.put(snap)
     } else this.apply(m)
   }
 
+  private received(m: { [k: string]: unknown }): Session | null {
+    const session = normalizeSession(m.session)
+    return session && shiftSession(session, -this.offset)
+  }
+
+  /** Состояние устарело, но просьбы о ролике в нём — нажатия, их не теряем */
+  private obey(m: { [k: string]: unknown }): void {
+    performAsks(this.received(m)?.video.asks ?? [])
+  }
+
   /** Принять состояние комнаты */
   private apply(m: { [k: string]: unknown }): void {
-    const session = normalizeSession(m.session)
-    if (!session) return
-    const mine = shiftSession(session, -this.offset)
+    const mine = this.received(m)
+    if (!mine) return
     const settings = (m.air as { settings?: unknown } | null)?.settings
     const turn = ++this.applying
+    // Наш доклад разминулся с присланным и увёз прежний пункт: повторим целиком
+    const crossed = this.unsent
     applyLive(mine, settings)
-    const live = this.snapshot()
-    this.known = JSON.stringify(live)
-    this.opening = withoutReport(live)
+    this.agree(this.snapshot())
+    this.opening = true
     const { n } = this
-    const stale = () => turn !== this.applying || this.unsent || n !== this.n
+    const stale = () => turn !== this.applying || this.actioned || n !== this.n
     void applyOpen(mine, this.o.ensure, stale, () => {
       // О ролике комната знает то, что прислала. С ним стало иначе — например,
       // ушёл с экрана под стих с телефона — значит, компьютер доложит
       const snap = this.snapshot()
-      this.known = JSON.stringify({ ...snap, session: { ...snap.session, video: mine.video } })
+      this.agree({ ...snap, session: { ...snap.session, video: mine.video } })
     }).finally(() => {
       if (turn !== this.applying) return
-      this.opening = null
+      this.opening = false
+      if (crossed) this.known = ''
       this.publish()
     })
   }
 }
 
+/** Что в зале (content), следует из остального и из того, как там ролик */
 function withoutReport(snap: Snapshot): string {
-  return JSON.stringify({ ...snap, session: { ...snap.session, video: null } })
+  return JSON.stringify({ ...snap, content: null, session: { ...snap.session, video: null } })
 }

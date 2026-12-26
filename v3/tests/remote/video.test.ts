@@ -265,7 +265,7 @@ describe('музыка песни', () => {
     const mine = wire()
     const theirs = (await phone(mine, () => {
       commands.go()
-      videoDeck.ask({ type: 'first-slide' })
+      videoDeck.ask({ type: 'first-slide' }, null)
     })) as { video: { asks: unknown[] } }
     const computer = async (state: unknown) => {
       clean()

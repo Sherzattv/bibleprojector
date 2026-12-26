@@ -24,6 +24,9 @@ async function desk(browser: Browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await fakeYouTube(context)
   const page = await context.newPage()
+  // Сколько раз компьютер написал в комнату: каждый — запись из дневного лимита
+  const puts: string[] = []
+  page.on('websocket', (ws) => ws.on('framesent', (f) => String(f.payload).includes('"t":"put"') && puts.push('')))
   await page.goto('/app/')
   await expect(page.getByText(/11 ?478 песен/)).toBeVisible({ timeout: 30_000 })
   const popup = page.waitForEvent('popup')
@@ -39,7 +42,7 @@ async function desk(browser: Browser) {
   })
   await ready(phone.page)
   await page.keyboard.press('Escape')
-  return { page, hall, phone: phone.page, asked, link: { cut: phone.cut, restore: phone.restore } }
+  return { page, hall, phone: phone.page, asked, puts, link: { cut: phone.cut, restore: phone.restore } }
 }
 
 const strip = (phone: Page) => phone.getByRole('region', { name: 'Плеер' })
@@ -60,7 +63,7 @@ const hallVolume = (page: Page) =>
     .evaluate((v: HTMLVideoElement) => v.volume)
 
 test('ролик ведут с телефона: ссылка, показ, пауза, перемотка, громкость, стоп', async ({ browser }) => {
-  const { page, hall, phone, asked } = await desk(browser)
+  const { page, hall, phone, asked, puts } = await desk(browser)
 
   // Вставили ссылку: вместо поиска — два способа показать ролик
   await tab(phone, 'Поиск')
@@ -80,6 +83,11 @@ test('ролик ведут с телефона: ссылка, показ, па�
   await expect(onAir(phone)).toContainText('На экране ролик')
   await expect(strip(phone)).toContainText('Свидетельство Анны')
   await expect(strip(phone).getByLabel(/^Осталось \d/)).toBeVisible()
+
+  // Название YouTube сообщает позже: оно доехало и до заголовка, и до порядка
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('Свидетельство Анны')
+  await phone.getByRole('button', { name: 'В порядок' }).tap()
+  await expect(page.getByRole('complementary', { name: 'Порядок служения' })).toContainText('Свидетельство Анны')
 
   // Большая кнопка — пауза и продолжение
   await expect(mainButton(phone)).toContainText('Пауза')
@@ -115,6 +123,11 @@ test('ролик ведут с телефона: ссылка, показ, па�
   expect(await playing(hall)).toBe(true)
   await expect(strip(phone)).toBeVisible()
 
+  // Ролик просто идёт — компьютер молчит: время телефон считает сам
+  const said = puts.length
+  await page.waitForTimeout(3000)
+  expect(puts.length).toBe(said)
+
   // Чёрный экран — общий: ролик ждёт и возвращается
   await phone.getByRole('button', { name: 'Чёрный', exact: true }).tap()
   await expect(player(hall)).toBeHidden()
@@ -127,11 +140,19 @@ test('ролик ведут с телефона: ссылка, показ, па�
   await strip(phone).getByRole('button', { name: 'Играть ролик' }).tap()
   await expect.poll(() => playing(hall)).toBe(true)
 
-  await strip(phone).getByRole('button', { name: 'Остановить ролик' }).tap()
+  // «Стоп» посреди ролика: первое касание только предупреждает
+  const stop = strip(phone).getByRole('button', { name: 'Остановить ролик' })
+  await stop.tap()
+  await expect(phone.getByText(/идёт ролик/)).toBeVisible()
+  await phone.waitForTimeout(400)
+  expect(await playing(hall)).toBe(true)
+  await stop.tap()
   await expect(player(hall)).toBeHidden()
   await expect(onAir(phone)).toContainText('Экран свободен')
   await expect(strip(phone)).toHaveCount(0)
   expect(asked).toEqual([])
+  test.info().annotations.push({ type: 'записей с компьютера', description: String(puts.length) })
+  expect(puts.length).toBeLessThan(45)
 })
 
 test('ролик из порядка служения и слайд поверх него', async ({ browser }) => {
@@ -148,8 +169,12 @@ test('ролик из порядка служения и слайд поверх
   await expect.poll(() => playing(hall)).toBe(true)
   await expect(hall.getByRole('main')).not.toContainText('Ибо так возлюбил')
 
-  // Показал стих — ролик уступил экран
+  // Случайное касание ролик не обрывает, второе нажатие — показывает стих
   await searchAndShow(phone, 'ин 3 16', /^Показать: От Иоанна 3:16/)
+  await expect(phone.getByText(/идёт ролик/)).toBeVisible()
+  await phone.waitForTimeout(400)
+  expect(await playing(hall)).toBe(true)
+  await mainButton(phone).tap()
   await expect(hall.getByRole('main')).toContainText('Ибо так возлюбил')
   await expect(player(hall)).toHaveCount(0)
   await expect(strip(phone)).toHaveCount(0)
@@ -240,6 +265,14 @@ for (const view of ['#simple', '#full']) {
     }, item)
     await phone.page.goto(url)
     await ready(phone.page)
+
+    // Ссылка в поиске: ни случайных песен, ни кнопки, которая ничего не покажет
+    await tab(phone.page, 'Поиск')
+    await phone.page.getByLabel('Стих, песня или текст').fill(link(VIDEO.ok))
+    await expect(phone.page.getByRole('note')).toContainText('На этом экране ролики YouTube не показываются')
+    await expect(phone.page.getByRole('list', { name: 'Результаты поиска' }).getByRole('button')).toHaveCount(0)
+    await phone.page.getByRole('button', { name: 'Очистить поиск' }).tap()
+    await tab(phone.page, 'Слайды')
 
     // Порядок начинается с ролика: вместо пустого слайда — объяснение
     await expect(phone.page.getByRole('note')).toContainText('На этом экране ролики YouTube не показываются')

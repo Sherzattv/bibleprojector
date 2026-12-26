@@ -28,6 +28,8 @@ export interface Ask {
   id: string
   /** Когда нажали; по сети едет по часам сервера */
   at: number
+  /** О каком ролике речь: сменился — просьба уже ни о чём. null — не о ролике */
+  target: string | null
   command: RemoteCommand
 }
 
@@ -137,7 +139,8 @@ function normalizeAsk(value: unknown): Ask | null {
   const { type } = record(r.command)
   const command: RemoteCommand | null =
     type === 'show' || type === 'first-slide' ? { type } : normalizePlayerCommand(r.command)
-  return command && { id: r.id.slice(0, 40), at: r.at, command }
+  const target = typeof r.target === 'string' ? r.target.slice(0, 20) : null
+  return command && { id: r.id.slice(0, 40), at: r.at, target, command }
 }
 
 function normalizePlayer(value: unknown): RemotePlayer | null {

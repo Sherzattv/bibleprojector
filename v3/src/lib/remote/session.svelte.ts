@@ -13,7 +13,7 @@ import { sameSource, show, type OnAir, type ShowSlide, type ShowSource } from '.
 import { followAir, followOpen, openVideoObstacle, performAsks } from '../show/commands.svelte'
 import { ui } from '../ui/notices.svelte'
 import { videoDeck } from '../video/deck.svelte'
-import { FALLBACK_TITLE, normalizeVideoRef } from '../video/protocol'
+import { normalizeVideoRef } from '../video/protocol'
 import { normalizeReport, shiftReport, type VideoReport } from '../video/remote'
 import { resolveSong } from '../songs/resolve'
 import { asRecord } from '../utils/storage'
@@ -174,6 +174,19 @@ export async function applyOpen(
   stale: () => boolean,
   done: () => void,
 ): Promise<void> {
+  await openSame(session, ensure, stale, done)
+  // После done(): что изменится здесь, должно уйти всем пультам как новое.
+  // Просьбы выполняем, даже если открыть не вышло: паузу нажали всё равно
+  if (!videoDeck.viewer) videoDeck.retitle()
+  performAsks(session.video.asks)
+}
+
+async function openSame(
+  session: Session,
+  ensure: EnsureSource,
+  stale: () => boolean,
+  done: () => void,
+): Promise<void> {
   const { open, translation } = session
   const secondary = projSettings.secondaryTranslation
   const same =
@@ -192,16 +205,12 @@ export async function applyOpen(
   }
   if (open) {
     // Название ролика компьютер узнаёт от YouTube позже, чем его открыли
-    if (open.source.kind === 'video' && open.source.title !== FALLBACK_TITLE) {
-      show.renameVideo(open.source.videoId, open.source.title)
-    }
+    if (open.source.kind === 'video') show.renameVideo(open.source.videoId, open.source.title)
     show.setPreview(open.preview)
     show.awaitingFirstGo = open.fresh
     show.itemBackground = normalizeItemBackground(open.background) ?? null
   }
   done()
-  // После done(): что изменит просьба, должно уйти всем пультам как новое
-  performAsks(session.video.asks)
 }
 
 function load(source: ShowSource, label: string): boolean {

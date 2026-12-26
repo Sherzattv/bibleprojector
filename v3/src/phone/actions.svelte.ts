@@ -17,6 +17,9 @@ import type { PlayerCommand, VideoMode, VideoRef } from '../lib/video/protocol'
 import { isRunning } from '../lib/video/remote'
 import { afterChorus, findChorus, mainAction, type MainAction } from './transport'
 
+/** Столько ждём второго нажатия — пока на экране висит объяснение */
+const PRESS_AGAIN_MS = 4500
+
 export type Tab = 'slides' | 'search' | 'bible' | 'songs' | 'order'
 
 function buzz(): void {
@@ -34,6 +37,8 @@ export class PhoneActions {
   /** Показанные слайды открытого элемента — «Назад» возвращает по ним */
   private trail: number[] = []
   private turn = 0
+  /** Нажатие, которое оборвёт ролик, ждёт повторения */
+  private armed: { press: string; until: number } | null = null
 
   constructor(private parts: PartsStore) {}
 
@@ -129,9 +134,26 @@ export class PhoneActions {
 
   // ── Показать ─────────────────────────────────────────
 
+  /**
+   * В зале идёт ролик, а нажатие его оборвёт: случайное касание не должно.
+   * Первое нажатие предупреждает, второе такое же — выполняется
+   */
+  private keepsVideo(press: string, text: string): boolean {
+    const now = Date.now()
+    const again = this.armed?.press === press && now < this.armed.until
+    this.armed = null
+    if (again || !videoDeck.atComputer || videoDeck.airVideo !== 'shown') return false
+    this.armed = { press, until: now + PRESS_AGAIN_MS }
+    ui.notify(`В зале идёт ролик. ${text}`)
+    return true
+  }
+
   showSlide(index: number): void {
     if (!show.slides[index]) return
     buzz()
+    // Музыка картинку не меняет, но два звука сразу не играют: ролик уйдёт и ради неё
+    const press = `${JSON.stringify(show.source)} ${index}`
+    if (!show.videoOnAir && this.keepsVideo(press, 'Нажмите ещё раз — он уступит экран.')) return
     // Ролик показывает компьютер: команда попросит его или объяснит, почему нельзя
     if (show.kind === 'video') return commands.go()
     const firstSlide = show.kind === 'song' && show.liveIdx < 0
@@ -143,7 +165,7 @@ export class PhoneActions {
     commands.go()
     this.trail.push(index)
     // Музыку песни знает и включает компьютер
-    if (firstSlide && videoDeck.atComputer) videoDeck.ask({ type: 'first-slide' })
+    if (firstSlide && videoDeck.atComputer) videoDeck.ask({ type: 'first-slide' }, null)
   }
 
   /** Ролик по ссылке из поиска: видео на экран или музыка под слайды */
@@ -176,6 +198,7 @@ export class PhoneActions {
 
   player(command: PlayerCommand): void {
     buzz()
+    if (command.type === 'stop' && this.keepsVideo('stop', 'Нажмите «Стоп» ещё раз, чтобы остановить.')) return
     commands.player(command)
   }
 
@@ -245,6 +268,7 @@ export class PhoneActions {
 
   clear(): void {
     buzz()
+    if (this.keepsVideo('clear', 'Нажмите «Убрать» ещё раз, чтобы убрать его.')) return
     if (show.blackout) commands.toggleBlackout()
     commands.clearLive()
   }
