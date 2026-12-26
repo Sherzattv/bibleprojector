@@ -13,6 +13,8 @@ export interface SearchTransport {
 }
 
 export interface SearchResults {
+  /** На какой запрос это ответ */
+  query?: string
   songs: SongRow[]
   /** Сколько первых песен (по названию или номеру) идут выше стихов; нет — ни одной */
   titleCount?: number
@@ -99,7 +101,7 @@ export class SearchClient {
     if (m.type !== 'results') return
     // Запоздавшие ответы (не последний отправленный запрос) игнорируются
     if (m.seq !== this.lastSearchSeq) return
-    this.results = { songs: m.songs ?? [], titleCount: m.titleCount, verses: m.verses ?? [] }
+    this.results = { query: m.query, songs: m.songs ?? [], titleCount: m.titleCount, verses: m.verses ?? [] }
     this.indexing = !m.verseIndexReady && this.lastSearchQuery.trim().length >= 3
   }
 }

@@ -23,6 +23,7 @@ import { PlayerSlot, type Sound } from './slot.svelte'
 import {
   clampVolume,
   FALLBACK_TITLE,
+  type AirVideo,
   type PlayerCommand,
   type PlayerSnapshot,
   type PlayerStatus,
@@ -61,6 +62,17 @@ export class VideoDeck {
   lookup = $state.raw<{ videoId: string } & VideoLookup | null>(null)
   /** Музыка затихает после «Стоп» */
   fading = $state(false)
+
+  /**
+   * Этот пульт — телефон: плееров у него нет, ролик он только видит. Чужой
+   * ролик остаётся в его состоянии нетронутым, иначе любое действие с
+   * телефона обрывало бы показ
+   */
+  viewer = $state(false)
+  /** Телефон работает вместе с компьютером, а не с экраном /tv/ */
+  atComputer = $state(false)
+  /** Что с роликом на компьютере — приходит телефону вместе с состоянием */
+  remoteAir = $state.raw<AirVideo | null>(null)
 
   /** Ролик на экране доиграл */
   onEnded: (() => void) | null = null
@@ -102,6 +114,7 @@ export class VideoDeck {
 
   /** Открыли ролик: проверяем его в превью и заранее грузим на экран */
   openAsVideo(ref: VideoRef) {
+    if (this.viewer) return
     this.openVideo = ref
     this.setOpenMusic(null)
     this.preview.load(ref, { volume: this.volume, muted: true })
@@ -111,6 +124,7 @@ export class VideoDeck {
 
   /** Открыли музыку без песни или песню с музыкой; null — пункт без музыки */
   openAsMusic(ref: VideoRef | null) {
+    if (this.viewer) return
     this.closeVideo()
     this.setOpenMusic(ref)
     if (ref) this.identify(ref)
@@ -223,10 +237,18 @@ export class VideoDeck {
     this.onAir = true
   }
 
+  /** Что с роликом в эфире; null — в эфире не ролик */
+  readonly airVideo: AirVideo | null = $derived.by(() => {
+    if (this.viewer) return this.remoteAir
+    if (!this.onAir) return null
+    const { phase, plan } = this.screen
+    if (phase === 'ended' || phase === 'error') return phase
+    return plan?.play ? 'shown' : 'paused'
+  })
+
   /** Плеер сейчас должен быть на экране — остальное время там наш фон */
   get showsVideo(): boolean {
-    const phase = this.screen.phase
-    return this.onAir && this.screen.plan?.play === true && phase !== 'ended' && phase !== 'error'
+    return this.airVideo === 'shown'
   }
 
   /** План для экрана: пока он закрыт чёрным или заставкой, ролик стоит */
@@ -363,6 +385,8 @@ export class VideoDeck {
     this.onAir = false
     this.lookup = null
     this.online = true
+    this.viewer = this.atComputer = false
+    this.remoteAir = null
     for (const slot of [this.screen, this.desk, this.preview]) slot.clear()
     this.load()
   }

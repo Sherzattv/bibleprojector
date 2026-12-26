@@ -41,7 +41,7 @@ interface VerseContext {
 type ShowKind = ShowSource['kind']
 
 /** Слайд в эфире — снимок, который не зависит от открытого элемента */
-interface OnAir {
+export interface OnAir {
   kind: ShowKind | null
   source: ShowSource | null
   /** Место слайда в элементе, из которого он ушёл в эфир */
@@ -49,7 +49,7 @@ interface OnAir {
   slide: ShowSlide
 }
 
-function sameSource(a: ShowSource | null, b: ShowSource | null): boolean {
+export function sameSource(a: ShowSource | null, b: ShowSource | null): boolean {
   if (a === b) return true
   if (!a || !b) return false
   if (a.kind === 'song') return b.kind === 'song' && a.id === b.id
@@ -134,6 +134,16 @@ class ShowState {
       index,
       slide: $state.snapshot(this.slides[index]),
     }
+  }
+
+  /** Эфир целиком — чтобы передать его другому пульту того же экрана */
+  get air(): OnAir | null {
+    return this.onAir
+  }
+  /** Принять эфир от другого пульта: открытый элемент при этом не меняется */
+  restoreAir(air: OnAir | null, line: number) {
+    this.onAir = air
+    this.liveLine = line
   }
 
   loadSong(song: SongRow) {
@@ -336,6 +346,12 @@ class ShowState {
    * что-то другое — GO отправляет выбранное, как обычно.
    */
   stepLine(): boolean {
+    if (!this.canStepLine) return false
+    this.liveLine++
+    return true
+  }
+  /** Есть ли в живом слайде песни следующая строка, на которую шагнёт GO */
+  get canStepLine(): boolean {
     if (this.kind !== 'song' || this.blackout || this.awaitingFirstGo) return false
     const live = this.liveSlide
     const liveIdx = this.liveIdx
@@ -343,9 +359,7 @@ class ShowState {
     const natural =
       this.previewIdx === liveIdx + 1 ||
       (this.previewIdx === liveIdx && liveIdx === this.slides.length - 1)
-    if (!natural || this.liveLine >= singableLines(live.text) - 1) return false
-    this.liveLine++
-    return true
+    return natural && this.liveLine < singableLines(live.text) - 1
   }
 
   go() {

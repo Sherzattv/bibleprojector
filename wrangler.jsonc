@@ -1,9 +1,22 @@
 {
-  // Bible Projector v3 — статическая Svelte PWA без серверного кода.
-  // Публикуется только production-сборка v3, а не корень репозитория.
+  // Bible Projector v3 — статическая Svelte PWA. Публикуется только
+  // production-сборка v3, а не корень репозитория.
+  // Серверного кода ровно столько, сколько нужно, чтобы телефон управлял
+  // экраном: Worker (worker/) связывает их через Durable Object «комната».
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "bibleprojector",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-07-25",
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
+  },
+  // new_sqlite_classes, а не new_classes: на бесплатном плане Durable Objects
+  // работают только с SQLite-хранилищем. Записи отсюда не удаляют и не
+  // меняют, только добавляют новые: Cloudflare помнит, какие уже применены.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }],
   "build": {
     // Работает при локальном `npm run deploy`. В Cloudflare Workers Builds
     // команда `npm run build` также должна быть задана в настройках Build.
@@ -13,6 +26,15 @@
     // dist/ собирает npm run build: лендинг из site/ в корне,
     // приложение (v3, base /app/) в dist/app/
     "directory": "./dist",
+    // Через неё Worker отдаёт ту же 404-страницу
+    "binding": "ASSETS",
+    // Worker первым получает только пути связи. Файлы лендинга и приложения
+    // отдаются мимо него: они бесплатны и без лимита, а вызовы Worker'а
+    // ограничены (100 000 в сутки), и при исчерпании всё, что идёт через
+    // Worker, отвечает ошибкой до 00:00 UTC. Пути с «!» не доходят до
+    // Worker'а, даже если файла нет: потерянный /app/data/*.json обязан
+    // получить честную 404, а не тратить лимит.
+    "run_worker_first": ["/api/*", "!/app/*", "!/tv/*", "!/p/*"],
     // Каталоги отдаём как index.html: "/" → dist/index.html (лендинг),
     // "/app/" → dist/app/index.html (приложение). С "none" путь "/app/"
     // не совпадал ни с одним файлом и уходил в not_found_handling,

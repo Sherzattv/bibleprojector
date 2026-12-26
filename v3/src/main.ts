@@ -52,8 +52,7 @@ window.addEventListener('bp3:apply-update', () => {
   updateSW().catch(() => {})
 })
 
-const app = mount(isDisplay ? DisplayView : App, {
-  target: document.getElementById('app')!,
-})
+const target = document.getElementById('app')!
+const app = isDisplay ? mount(DisplayView, { target }) : mount(App, { target })
 
 export default app

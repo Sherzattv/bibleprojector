@@ -125,6 +125,17 @@ export interface PlayerSnapshot {
   error: number | null
 }
 
+/**
+ * Что с роликом в эфире — одним словом, без времени: этого хватает телефону,
+ * который видит ролик, но не управляет им, и меняется оно редко
+ */
+export type AirVideo = 'shown' | 'paused' | 'ended' | 'error'
+const AIR_VIDEO: readonly AirVideo[] = ['shown', 'paused', 'ended', 'error']
+
+export function normalizeAirVideo(value: unknown): AirVideo | null {
+  return AIR_VIDEO.includes(value as AirVideo) ? (value as AirVideo) : null
+}
+
 export const SKIP_SECONDS = 10
 export const VOLUME_STEP = 5
 

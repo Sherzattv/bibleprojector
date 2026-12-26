@@ -1,6 +1,6 @@
 {
     "name": "bibleprojector",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "description": "Bible Projector v3 desktop PWA",
     "type": "module",
     "engines": {
@@ -8,13 +8,17 @@
     },
     "scripts": {
         "start": "npm run dev --prefix v3",
-        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && npm ci --prefix v3 && npm run data --prefix v3 && npm run build:app --prefix v3 && node -e \"require('fs').cpSync('site','dist',{recursive:true})\"",
+        "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && npm ci --prefix v3 && npm run data --prefix v3 && npm run build:dist --prefix v3",
         "build:v3": "npm run build",
+        "check:worker": "tsc -p worker/tsconfig.json",
+        "remote": "node scripts/dev-server.mjs",
         "smoke": "node scripts/smoke-serve.mjs",
         "deploy": "wrangler deploy"
     },
     "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261223.1",
         "prettier": "^3.0.0",
+        "typescript": "~6.0.2",
         "wrangler": "^4.114.0"
     },
     "author": "Sherzat",

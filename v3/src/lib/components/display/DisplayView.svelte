@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { DisplayReceiver } from '../../projector/link.svelte'
+  import { untrack } from 'svelte'
+  import { DisplayReceiver, type Channel } from '../../projector/link.svelte'
   import { bcChannel } from '../../projector/service.svelte'
   import { presentationReceiverChannel } from '../../projector/presentation'
   import { DisplayMedia, MEDIA_RETRY_MS } from '../../projector/display-media.svelte'
@@ -23,11 +24,18 @@
   import PlayerFrame from '../video/PlayerFrame.svelte'
   import { watchSound } from '../../projector/display-sound'
 
+  interface Props {
+    /** Свой канал: экран, которым управляет телефон (src/tv) */
+    channel?: Channel
+  }
+  let { channel }: Props = $props()
+
   // Экран, который вывел сам браузер (Presentation API), живёт в изолированном
   // профиле: BroadcastChannel туда не добивает, сообщения ходят через
   // PresentationConnection. Обычный попап работает по-старому.
-  const presentation = presentationReceiverChannel()
-  const receiver = new DisplayReceiver(presentation ?? bcChannel())
+  const own = untrack(() => channel)
+  const presentation = own ? null : presentationReceiverChannel()
+  const receiver = new DisplayReceiver(own ?? presentation ?? bcChannel())
   const isPresentation = presentation !== null
   if (presentation) {
     // Такой экран уже занимает весь монитор — докладываем это пульту
@@ -74,8 +82,10 @@
     videoShown = shown
   }
 
-  $effect(() =>
-    watchSound((allowed) => {
+  $effect(() => {
+    // Экрану под телефон ролики не показывают (src/tv/shell.ts)
+    if (own) return
+    return watchSound((allowed) => {
       soundAllowed = allowed
       receiver.sound = allowed
       receiver.reportVitals()
@@ -88,8 +98,8 @@
       } catch {
         // Пульт закрыт или экран открыт не им — фокус останется здесь
       }
-    }),
-  )
+    })
+  })
 
   // Под плеером фон не виден — зря видеокарту не нагружаем: ролику она нужнее
   const background = $derived(
@@ -253,19 +263,21 @@
     ></div>
   {/if}
 
-  <div bind:this={videoStage} class="absolute inset-0 bg-black" style="visibility: hidden">
-    <PlayerFrame
-      bind:this={playerFrame}
-      plan={receiver.video}
-      visible={content.kind === 'video'}
-      canSound={() => soundAllowed}
-      onshown={onVideoShown}
-      onstatus={(status) => {
-        videoBlocked = status.phase === 'blocked'
-        receiver.reportVideo(status)
-      }}
-    />
-  </div>
+  {#if !own}
+    <div bind:this={videoStage} class="absolute inset-0 bg-black" style="visibility: hidden">
+      <PlayerFrame
+        bind:this={playerFrame}
+        plan={receiver.video}
+        visible={content.kind === 'video'}
+        canSound={() => soundAllowed}
+        onshown={onVideoShown}
+        onstatus={(status) => {
+          videoBlocked = status.phase === 'blocked'
+          receiver.reportVideo(status)
+        }}
+      />
+    </div>
+  {/if}
 </main>
 
 <!-- Плеера в этот момент на экране нет: просьба стоит на нашем фоне -->
@@ -284,7 +296,8 @@
   видит на самом экране, что делать. В полноэкранном режиме подсказки нет.
 -->
 <!-- В нижней трети окно захватывает OBS — подсказка попала бы в трансляцию -->
-{#if !fullscreen && !lowerThird && !videoShown && !videoBlocked && !soundAsked}
+<!-- У экрана под телефон (свой канал) такая кнопка своя -->
+{#if !fullscreen && !lowerThird && !own && !videoShown && !videoBlocked && !soundAsked}
   <button
     onclick={enterFullscreen}
     class="fixed bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-md border border-white/25 bg-white/10

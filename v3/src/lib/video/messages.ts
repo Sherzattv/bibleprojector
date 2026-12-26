@@ -184,6 +184,19 @@ export function phaseText(ctx: PhaseContext): string {
   }
 }
 
+/**
+ * Телефон роликов не запускает. На экране /tv/ их нет вовсе, а рядом с
+ * компьютером звук, реклама и пауза — у того, кто за компьютером
+ */
+export function viewerText(atComputer: boolean, mode: VideoMode): string {
+  if (!atComputer) {
+    return 'На этом экране ролики YouTube не показываются. Откройте ролик на компьютере: bibleprojector.kz/app.'
+  }
+  return mode === 'video'
+    ? 'Ролик открыт в превью на компьютере. Запускают и останавливают его там.'
+    : 'Музыка с YouTube играет с компьютера. Включают и останавливают её там.'
+}
+
 interface Rect {
   left: number
   top: number

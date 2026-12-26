@@ -3,10 +3,12 @@
  * в чистый JSON для v3:
  *   public/data/{rst,nrt,ktb,kyb}.json — переводы (gitignored)
  *   public/data/songs{,_kk,_ky}.json — песни по языкам (gitignored)
+ *   public/data/parts.json и parts/ — те же базы частями, для пульта на
+ *   телефоне (gitignored)
  *   src/lib/demo-data.json — срез для демо-сборки одним файлом (gitignored)
  * Данные проходят чистку (дубли VerseId, пустые стихи) и валидацию.
  */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import {
@@ -16,6 +18,7 @@ import {
   buildManifest,
   DEMO_BOOK_IDS,
 } from './convert-core.mjs'
+import { buildParts } from './parts-core.mjs'
 import { SONG_LANGS, namespaceSongs, sanitizeSongs, validateSongs } from './songs-core.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -85,6 +88,17 @@ for (const [lang, { file, json }] of Object.entries(SONG_LANGS)) {
 const manifest = buildManifest(written)
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest))
 console.log(`Манифест: версия ${manifest.version}`)
+
+// Те же базы частями — телефону. Папку чистим: имена с хэшем, старые копились бы
+const partsDir = join(outDir, 'parts')
+rmSync(partsDir, { recursive: true, force: true })
+mkdirSync(partsDir)
+const parts = buildParts(full, songsByLang)
+for (const [name, content] of Object.entries(parts.files)) {
+  writeFileSync(join(partsDir, name), content)
+}
+writeFileSync(join(outDir, 'parts.json'), JSON.stringify(parts.index))
+console.log(`Части для телефона: ${Object.keys(parts.files).length} файлов`)
 
 // Демо-срез: Иоанна + Псалтирь в каждом переводе, первые 300 русских песен
 // и по 50 казахских и киргизских

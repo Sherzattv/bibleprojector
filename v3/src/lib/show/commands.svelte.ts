@@ -4,7 +4,7 @@
  * отсюда же состояние уходит на экран проектора.
  */
 import { data } from '../data/db.svelte'
-import { show } from './show.svelte'
+import { sameSource, show } from './show.svelte'
 import { ui } from '../ui/notices.svelte'
 import { history, type HistorySource } from './history.svelte'
 import { projSettings } from '../projection/settings.svelte'
@@ -13,7 +13,7 @@ import { songLangInfo, songLangOf } from '../songs/languages'
 import { resolveSong } from '../songs/resolve'
 import { videoDeck } from '../video/deck.svelte'
 import { videoLibrary } from '../video/library.svelte'
-import { isFatalError, playerErrorText } from '../video/messages'
+import { isFatalError, playerErrorText, viewerText } from '../video/messages'
 import {
   PLAYER_ERROR,
   type PlayerCommand,
@@ -61,6 +61,7 @@ export function watchScreen(connected: () => boolean): void {
  * никому, а Space на видео привыкли нажимать именно так.
  */
 function goVideo(mode: VideoMode): void {
+  if (videoDeck.viewer) return ui.notify(viewerText(videoDeck.atComputer, mode))
   if (mode === 'music') {
     if (videoDeck.desk.holds(videoDeck.openMusic) && videoDeck.desk.busy && !videoDeck.onAir) {
       videoDeck.command({ type: 'toggle' })
@@ -125,6 +126,42 @@ function rememberInHistory(): void {
   }
 }
 
+/** Плееры — вслед за открытым элементом, кто бы его ни открыл */
+export function followOpen(): void {
+  const source = show.source
+  if (source?.kind === 'video') {
+    const ref = { videoId: source.videoId, start: source.start, title: source.title }
+    if (source.mode === 'video') videoDeck.openAsVideo(ref)
+    else videoDeck.openAsMusic(ref)
+  } else {
+    videoDeck.openAsMusic(
+      source?.kind === 'song' ? videoLibrary.musicOf(source.id, show.baseReference) : null,
+    )
+  }
+}
+
+/**
+ * Эфир сменил другой пульт. Показали слайд или убрали картинку — ролик
+ * уступает экран. Наоборот нельзя: чужое состояние ролик не запускает,
+ * даже если опоздало и помнит его в эфире.
+ */
+export function followAir(): void {
+  if (videoDeck.viewer) return
+  const source = show.air?.source
+  if (source?.kind === 'video') {
+    if (videoDeck.onAir && videoDeck.screen.holds(source)) return
+    show.clear()
+  }
+  videoDeck.leaveAir()
+}
+
+/** Песню показали с телефона: её музыку он не включает — подсказываем здесь */
+export function remindMusic(): void {
+  if (!videoDeck.openMusic || !videoDeck.startWithGo || videoDeck.desk.busy) return
+  if (!sameSource(show.air?.source ?? null, show.source)) return
+  ui.notify('Музыка к песне готова: включите её кнопкой «Играть».')
+}
+
 export const commands = {
   /**
    * Открыть песню. label — подпись из порядка служения или истории: по ней
@@ -137,7 +174,7 @@ export const commands = {
       return false
     }
     show.loadSong(song)
-    videoDeck.openAsMusic(videoLibrary.musicOf(song.id, show.baseReference))
+    followOpen()
     return true
   },
 
@@ -146,21 +183,21 @@ export const commands = {
       ui.notify(`Глава ${code} ${chapter} не найдена в переводе ${data.translation}`)
       return false
     }
-    videoDeck.openAsMusic(null)
+    followOpen()
     return true
   },
 
   openNote(title: string, text: string): void {
     show.loadNote(title, text)
-    videoDeck.openAsMusic(null)
+    followOpen()
   },
 
   /** Открыть ролик YouTube: видео на экран зала или музыку в пульте */
   openVideo(ref: VideoRef, mode: VideoMode): void {
     show.loadVideo(ref, mode)
+    if (videoDeck.viewer) return
     videoLibrary.remember(ref)
-    if (mode === 'video') videoDeck.openAsVideo(ref)
-    else videoDeck.openAsMusic(ref)
+    followOpen()
     if (!videoDeck.online) {
       ui.notify('Нет интернета: ролик пока не заиграет. Песни и стихи работают как обычно.')
     }

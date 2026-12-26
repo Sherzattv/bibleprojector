@@ -1,0 +1,252 @@
+/**
+ * Действия пульта на телефоне. Отличие от компьютера одно: текста песни или
+ * главы может ещё не быть — его сначала догружают, а уже потом открывают.
+ * Сами изменения идут через те же show/commands.
+ */
+import { TRANSLATIONS, data } from '../lib/data/db.svelte'
+import type { PartsStore } from '../lib/data/parts.svelte'
+import { projSettings } from '../lib/projection/settings.svelte'
+import { serviceScreen } from '../lib/projection/service-screen.svelte'
+import { commands } from '../lib/show/commands.svelte'
+import type { HistorySource } from '../lib/show/history.svelte'
+import { setlist, type SetlistEntry } from '../lib/show/setlist.svelte'
+import { sameSource, show, type ShowSource } from '../lib/show/show.svelte'
+import { ui } from '../lib/ui/notices.svelte'
+import { afterChorus, findChorus, mainAction, type MainAction } from './transport'
+
+export type Tab = 'slides' | 'search' | 'bible' | 'songs' | 'order'
+
+function buzz(): void {
+  try {
+    navigator.vibrate?.(8)
+  } catch {
+    // Вибрации нет — и не надо
+  }
+}
+
+export class PhoneActions {
+  tab = $state<Tab>('slides')
+  /** Что сейчас догружается — подпись в месте касания; null — ничего */
+  loading = $state<string | null>(null)
+  /** Показанные слайды открытого элемента — «Назад» возвращает по ним */
+  private trail: number[] = []
+  private turn = 0
+
+  constructor(private parts: PartsStore) {}
+
+  /** Догрузить тексты: песня, глава в основном и во втором переводе */
+  ensure = async (
+    source: ShowSource,
+    translation: string,
+    secondary: string | null,
+  ): Promise<boolean> => {
+    if (source.kind === 'note' || source.kind === 'video') return true
+    if (source.kind === 'song') return this.parts.ensureSong(source.id)
+    const [main] = await Promise.all([
+      this.parts.ensureBook(translation, source.code),
+      secondary ? this.parts.ensureBook(secondary, source.code) : true,
+    ])
+    return main
+  }
+
+  /** Палец коснулся строки — тексты можно начинать грузить, не дожидаясь отпускания */
+  prefetch(source: ShowSource): Promise<boolean> {
+    return this.ensure(source, data.translation, projSettings.secondaryTranslation)
+  }
+
+  // ── Открыть ──────────────────────────────────────────
+
+  /**
+   * Общий ход: догрузить, открыть, при live — сразу показать. Касание другой
+   * строки отменяет предыдущее: открыться должно то, что нажали последним.
+   */
+  private async open(
+    source: ShowSource,
+    title: string,
+    apply: () => boolean,
+    live: boolean,
+  ): Promise<void> {
+    const turn = ++this.turn
+    this.loading = title
+    const ready = await this.ensure(source, data.translation, projSettings.secondaryTranslation)
+    if (turn !== this.turn) return
+    this.loading = null
+    if (!ready) {
+      ui.notify(`«${title}» не загрузилось. Проверьте интернет и нажмите ещё раз.`)
+      return
+    }
+    show.secondaryCode = projSettings.secondaryTranslation
+    if (!apply()) return
+    this.trail = []
+    this.tab = 'slides'
+    if (live) this.showSlide(show.previewIdx)
+  }
+
+  openSong(id: number, title: string, live = false, label?: string): Promise<void> {
+    return this.open({ kind: 'song', id }, title, () => commands.openSong(id, label), live)
+  }
+
+  openRef(code: string, chapter: number, verse: number, title: string, live = false): Promise<void> {
+    return this.open(
+      { kind: 'bible', code, chapter },
+      title,
+      () => commands.openRef(code, chapter, verse),
+      live,
+    )
+  }
+
+  openSource(source: HistorySource, title: string, live = false): Promise<void> {
+    if (source.kind === 'song') return this.openSong(source.id, title, live, title)
+    if (source.kind === 'bible') {
+      return this.openRef(source.code, source.chapter, source.verse, title, live)
+    }
+    return this.open(
+      source,
+      title,
+      () => {
+        return commands.openSource(source)
+      },
+      live,
+    )
+  }
+
+  openItem(index: number, live = false): Promise<void> {
+    const item = setlist.items[index]
+    if (!item) return Promise.resolve()
+    return this.open(
+      itemSource(item),
+      item.title,
+      () => {
+        setlist.open(index)
+        return setlist.currentIdx === index
+      },
+      live,
+    )
+  }
+
+  // ── Показать ─────────────────────────────────────────
+
+  showSlide(index: number): void {
+    if (!show.slides[index]) return
+    // Ролик запускают не отсюда: команда объяснит, где, а экран не тронет
+    if (show.kind === 'video') return commands.go()
+    buzz()
+    // Нажали на слайд — ждут, что он появится: чёрный экран уходит сам
+    if (show.blackout) commands.toggleBlackout()
+    show.setPreview(index)
+    // Именно этот слайд, а не следующая строка подсветки
+    show.awaitingFirstGo = true
+    commands.go()
+    this.trail.push(index)
+  }
+
+  get main(): MainAction {
+    return mainAction({
+      // У ролика показывать с телефона нечего — кнопка ведёт к следующему пункту
+      slides: show.kind === 'video' ? 0 : show.slides.length,
+      preview: show.previewIdx,
+      live: show.liveIdx,
+      blackout: show.blackout,
+      service: serviceScreen.mode !== 'off',
+      canStepLine: projSettings.lineHighlight && show.canStepLine,
+      nextItem: setlist.currentIdx + 1 < setlist.items.length ? setlist.currentIdx + 1 : -1,
+    })
+  }
+
+  runMain(): void {
+    const action = this.main
+    if (action.kind === 'show' || action.kind === 'next') this.showSlide(action.slide)
+    else if (action.kind === 'line') {
+      buzz()
+      commands.go()
+    } else if (action.kind === 'unblack') this.toggleBlack()
+    else if (action.kind === 'item') void this.openItem(action.index)
+  }
+
+  back(): void {
+    const live = show.liveIdx
+    if (live < 0) return commands.prev()
+    // Последний в следе — тот, что на экране сейчас
+    this.trail.pop()
+    const target = this.trail.pop() ?? live - 1
+    if (target >= 0) this.showSlide(target)
+  }
+
+  get canBack(): boolean {
+    return show.liveIdx > 0 || (show.liveIdx < 0 && show.previewIdx > 0) || this.trail.length > 1
+  }
+
+  get chorus(): number {
+    if (show.kind !== 'song') return -1
+    const from = show.liveIdx >= 0 ? show.liveIdx : show.previewIdx
+    return findChorus(
+      show.slides.map((s) => s.label),
+      from,
+    )
+  }
+
+  showChorus(): void {
+    const { chorus } = this
+    if (chorus < 0) return
+    const from = show.liveIdx
+    this.showSlide(chorus)
+    show.setPreview(afterChorus(from, chorus, show.slides.length))
+  }
+
+  toggleBlack(): void {
+    buzz()
+    commands.toggleBlackout()
+  }
+
+  clear(): void {
+    buzz()
+    if (show.blackout) commands.toggleBlackout()
+    commands.clearLive()
+  }
+
+  /** Открытое — в порядок служения. Об успехе говорит сама кнопка, не уведомление */
+  addToOrder(): boolean {
+    const added = setlist.addCurrent()
+    if (added) ui.clearNotice()
+    return added
+  }
+
+  // ── Перевод ──────────────────────────────────────────
+
+  async setTranslation(code: string): Promise<void> {
+    const ctx = show.source?.kind === 'bible' ? show.source : null
+    if (ctx) {
+      const turn = ++this.turn
+      this.loading = translationLabel(code)
+      const ready = await this.parts.ensureBook(code, ctx.code)
+      if (turn !== this.turn) return
+      this.loading = null
+      if (!ready) return ui.notify('Перевод не загрузился. Проверьте интернет и нажмите ещё раз.')
+    }
+    commands.setTranslation(code)
+  }
+
+  async setSecondary(code: string | null): Promise<void> {
+    if (code && show.source?.kind === 'bible') await this.parts.ensureBook(code, show.source.code)
+    commands.setSecondaryTranslation(code)
+  }
+}
+
+export function translationLabel(code: string): string {
+  return TRANSLATIONS.find(([c]) => c === code)?.[1] ?? code
+}
+
+export function itemSource(item: SetlistEntry): ShowSource {
+  if (item.kind === 'song') return { kind: 'song', id: item.id }
+  if (item.kind === 'bible') return { kind: 'bible', code: item.code, chapter: item.chapter }
+  if (item.kind === 'video') {
+    return { kind: 'video', mode: item.mode, videoId: item.videoId, start: item.start, title: item.title }
+  }
+  return { kind: 'note', title: item.title, text: item.text }
+}
+
+/** Открыт именно этот пункт порядка, а не что-то найденное между пунктами */
+export function isOpenItem(index: number): boolean {
+  const item = setlist.items[index]
+  return Boolean(item) && index === setlist.currentIdx && sameSource(show.source, itemSource(item))
+}

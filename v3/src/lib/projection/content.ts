@@ -143,7 +143,7 @@ export type ProjectionContent =
    * Экран целиком отдан плееру YouTube. Пауза, конец ролика и blackout —
    * это уже другое содержимое: закрывать сам плеер YouTube запрещает
    */
-  | { kind: 'video'; videoId: string }
+  | { kind: 'video'; videoId: string; title?: string }
 
 export function buildContent(input: {
   blackout: boolean
@@ -154,13 +154,15 @@ export function buildContent(input: {
   /** Включённый служебный экран перекрывает слайды */
   service?: ServiceContent | null
   /** Ролик, который сейчас должен быть виден; null — на паузе, доиграл или ошибка */
-  video?: { videoId: string } | null
+  video?: { videoId: string; title?: string } | null
 }): ProjectionContent {
   if (input.blackout) return { kind: 'blackout' }
   if (input.service) return input.service
   if (!input.liveSlide || !input.kind) return { kind: 'empty' }
   if (input.kind === 'video') {
-    return input.video ? { kind: 'video', videoId: input.video.videoId } : { kind: 'empty' }
+    if (!input.video) return { kind: 'empty' }
+    const { videoId, title } = input.video
+    return { kind: 'video', videoId, title }
   }
   if (input.kind === 'note') {
     return { kind: 'note', text: input.liveSlide.text, title: input.liveSlide.reference }

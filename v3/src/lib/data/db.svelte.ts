@@ -31,7 +31,8 @@ export interface SongRow {
   copyright?: string
 }
 
-import { loadManifest, loadDataFile, type KVStore, type FetchText, type DataManifest } from './cache'
+import { loadManifest, loadDataFile, type KVStore, type DataManifest } from './cache'
+import { createFetchText, createKV } from './cache-store'
 import {
   DEFAULT_SONG_LANG,
   SONG_LANGS,
@@ -41,6 +42,9 @@ import {
   type SongLang,
 } from '../songs/languages'
 import { createBrowserStore, type TextStore } from '../utils/storage'
+
+// Реэкспорт ради существующих импортов из этого модуля
+export { createFetchText }
 
 export type LoadStatus = 'loading' | 'ready' | 'error'
 
@@ -73,80 +77,6 @@ export function groupSongsByLang(songs: readonly SongRow[]): Record<SongLang, So
   >
   for (const song of songs) groups[songLangOf(song.id)].push(song)
   return groups
-}
-
-/**
- * KV поверх Cache Storage (переживает перезапуски — офлайн-старт);
- * вне браузера / без caches — эфемерная Map (тесты, file://).
- */
-function createKV(): KVStore {
-  if (typeof caches === 'undefined') {
-    const mem = new Map<string, string>()
-    return {
-      get: async (k) => mem.get(k) ?? null,
-      set: async (k, v) => {
-        mem.set(k, v)
-      },
-      delete: async (k) => {
-        mem.delete(k)
-      },
-    }
-  }
-  const CACHE_NAME = 'bp3-data-v1'
-  const keyUrl = (k: string) => `/__bp3-data/${encodeURIComponent(k)}`
-  // caches.open умеет бросать (SecurityError в приватном окне Firefox,
-  // отозванное хранилище): тогда кэша просто нет, данные едут из сети
-  const open = async (): Promise<Cache | null> => {
-    try {
-      return await caches.open(CACHE_NAME)
-    } catch {
-      return null
-    }
-  }
-  return {
-    async get(k) {
-      const cache = await open()
-      const hit = await cache?.match(keyUrl(k))
-      return hit ? hit.text() : null
-    },
-    async set(k, v) {
-      const cache = await open()
-      await cache?.put(keyUrl(k), new Response(v))
-    },
-    async delete(k) {
-      const cache = await open()
-      await cache?.delete(keyUrl(k))
-    },
-  }
-}
-
-/**
- * Стартовая пара rst+songs — это ~21 МБ JSON (~5.5 МБ сжатыми), на медленном
- * мобильном канале это под минуту. Берём с двойным запасом: подождать долго
- * лучше, чем висеть вечно — без AbortSignal промис зависшего соединения не
- * разрешается никогда, и пользователь смотрит на бесконечный спиннер.
- */
-const FETCH_TIMEOUT_MS = 120_000
-
-/** timeoutMs — только ради тестов; приложение использует FETCH_TIMEOUT_MS */
-export function createFetchText(timeoutMs: number = FETCH_TIMEOUT_MS): FetchText {
-  return async (url) => {
-    // AbortSignal.timeout есть не во всех webview — без него просто без таймаута
-    const signal =
-      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(timeoutMs)
-        : undefined
-    const r = await fetch(url, { signal })
-    if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`)
-    // Отсутствующий путь на Cloudflare отдаётся как 200 + лендинг: HTML нельзя
-    // принимать за данные. headers нет у тестовых моков — там проверку пропускаем
-    const type = r.headers?.get('content-type') ?? ''
-    if (type && !type.includes('json')) {
-      throw new Error(`Ожидался JSON, получен «${type}»: ${url}`)
-    }
-    // Совместимость с тестовыми моками, отдающими только json()
-    return typeof r.text === 'function' ? r.text() : JSON.stringify(await r.json())
-  }
 }
 
 const fetchText = createFetchText()
@@ -279,6 +209,42 @@ export class DataStore {
   /** Повторить загрузку перевода после ошибки */
   retryTranslation(code: string): Promise<void> {
     return this.loadTranslation(code)
+  }
+
+  // ── Базы частями (телефон) ───────────────────────────
+  // Телефону не нужны мегабайты ради одного стиха: книги и песни приходят
+  // по одной (data/parts.svelte.ts), а остальной код — слайды, порядок,
+  // переводы — работает с теми же полями, что и на компьютере.
+
+  /** Все переводы известны, но пока пустые: книги добавит putBook */
+  startEmpty(): void {
+    this.bibles = Object.fromEntries(
+      TRANSLATIONS.map(([code]) => [code, { Translation: code, Books: [] }]),
+    )
+    this.status = 'ready'
+  }
+
+  putBook(code: string, book: BookRow): void {
+    const db = this.bibles[code]
+    if (!db || db.Books.some((b) => b.BookId === book.BookId)) return
+    this.bibles = { ...this.bibles, [code]: { ...db, Books: [...db.Books, book] } }
+  }
+
+  /** Каталог языка: названия и номера, тексты ещё пустые */
+  putSongCatalog(lang: SongLang, rows: SongRow[]): void {
+    this.setSongBase(lang, rows)
+    this.setSongStatus(lang, 'ready')
+  }
+
+  /** Подставить песни с текстами на место строк каталога */
+  putSongs(rows: readonly SongRow[]): void {
+    const full = new Map(rows.filter((s) => !this.songsById.get(s.id)?.text).map((s) => [s.id, s]))
+    if (!full.size) return
+    this.songs = this.songs.map((s) => full.get(s.id) ?? s)
+  }
+
+  markSongs(lang: SongLang, status: LoadStatus): void {
+    this.setSongStatus(lang, status)
   }
 
   /** Повторить стартовую загрузку после ошибки (кнопка «Повторить» в UI) */

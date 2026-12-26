@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="/app/favicon.svg">
+<title>Экран — Bible Projector</title>
+<style>
+html,body{height:100%;margin:0;overflow:hidden;background:#000;color:#fff;font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+body.quiet{cursor:none}
+#view,#full,#panel{position:absolute;top:0;right:0;bottom:0;left:0}
+#full{display:none}
+/*SIMPLE*/
+#panel{display:flex;align-items:center;justify-content:center;background:#000;z-index:10}
+#panel.hidden,#bar.hidden{display:none}
+#panel.text{text-align:center}
+#qr{display:none;flex:none;background:#fff}
+#panel.code #qr,#panel.takeover #qr{display:block;width:56vh;height:56vh;padding:4vh;margin-right:6vw;max-width:36vw;max-height:36vw}
+#qr svg{display:block;width:100%;height:100%}
+#words{max-width:42vw}
+#panel.text #words{max-width:76vw}
+#title{font-size:4.4vw;line-height:1.15;font-weight:600}
+#text{font-size:2vw;line-height:1.45;color:#b9bfc8;margin-top:2vw}
+#manual{font-size:1.7vw;line-height:1.45;color:#b9bfc8;margin-top:2vw}
+#manual b{color:#fff;font-weight:600}
+#short{display:block;color:#fff;font-size:6.4vw;line-height:1.2;font-weight:600;letter-spacing:.06em}
+#panel.text #copy{display:none}
+button{font:inherit;font-size:1.6vw;color:#fff;background:#1f2329;border:2px solid #3a404a;border-radius:.6vw;padding:1vw 1.8vw;margin:2.4vw 1vw 0 0;cursor:pointer}
+button:focus{outline:none;border-color:#7ea4f6;background:#2b3240}
+#bar{position:absolute;left:0;right:0;bottom:3vw;text-align:center;z-index:9}
+#bar button{margin:0 .5vw;opacity:.92}
+@media (max-aspect-ratio:1/1){#panel.code,#panel.takeover{flex-direction:column;text-align:center}#panel.code #qr,#panel.takeover #qr{width:70vw;height:70vw;padding:4vw;margin:0 0 6vw}#words{max-width:86vw}#title{font-size:7vw}#text,#manual,button{font-size:4vw}#short{font-size:13vw}}
+</style>
+</head>
+<body class="quiet">
+<div id="view"></div>
+<div id="full"></div>
+<div id="panel" class="text">
+  <div id="qr"></div>
+  <div id="words">
+    <div id="title">Открываем экран…</div>
+    <div id="text"></div>
+    <div id="manual" style="display:none">Или на телефоне: <b>bibleprojector.kz/p</b>, код <span id="short"></span></div>
+    <button id="cancel" type="button" style="display:none">Отмена</button>
+    <button id="expand" type="button" style="display:none">На весь экран</button>
+    <button id="copy" type="button">Скопировать ссылку</button>
+  </div>
+</div>
+<div id="bar" class="hidden">
+  <button id="bar-phone" type="button">Подключить другой телефон</button>
+  <button id="bar-expand" type="button">На весь экран</button>
+</div>
+<noscript><style>#title:after{content:" Включите JavaScript в настройках браузера."}</style></noscript>
+<script>
+// Самый простой JavaScript: он должен сработать там, где не сработает остальное.
+// Не запустился экран за 8 секунд — говорим об этом, а не оставляем чёрное поле.
+setTimeout(function () {
+  if (window.bpBooted) return;
+  document.getElementById('title').innerHTML = 'Этот браузер слишком старый';
+  document.getElementById('text').innerHTML = 'Нужен телевизор 2018 года или новее. На старом телевизоре подключите приставку или компьютер и откройте этот же адрес: bibleprojector.kz/tv';
+}, 8000);
+</script>
+<script>/*SHELL*/</script>
+</body>
+</html>

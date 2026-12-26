@@ -24,6 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check:worker
       # Валидирует wrangler.jsonc и заодно выполняет build.command
       # (это `npm run build`), поэтому после шага dist/ уже собран.
       - run: npx wrangler deploy --dry-run
