@@ -223,6 +223,12 @@ test('песни по названию выше стихов, Enter открыв
   await expect(options.first()).toContainText(/великий бог/i)
   await expect(options.first()).toBeInViewport()
 
+  // Не больше трёх песен, сразу под ними без прокрутки — стихи
+  await expect(options.nth(2)).toContainText('№')
+  await expect(options.nth(3)).toContainText('Псалтирь 94:3')
+  await expect(options.nth(3)).toBeInViewport({ ratio: 1 })
+  await expect(listbox).toContainText('Ещё песни')
+
   // Порядок на экране и номера для ARIA совпадают
   const ids = await options.evaluateAll((els) => els.map((el) => el.id))
   expect(ids).toEqual(ids.map((_, i) => `omni-opt-${i}`))
@@ -250,4 +256,15 @@ test('песни по названию выше стихов, Enter открыв
   await expect(options.first()).toContainText('От Иоанна 3:16')
   await page.keyboard.press('Control+Enter')
   await expect(live(page)).toContainText('От Иоанна 3:16')
+})
+
+test('стих по тексту виден сразу, даже если так же названа песня', async ({ page }) => {
+  await search(page).fill('ибо так возлюбил')
+  const options = page.getByRole('listbox', { name: 'Результаты поиска' }).getByRole('option')
+  const verse = options.filter({ hasText: 'От Иоанна 3:16' })
+  await expect(verse).toBeInViewport({ ratio: 1, timeout: 30_000 })
+  await expect(options.first()).toContainText('Ибо так возлюбил Бог этот мир')
+  await expect(options.first()).toBeInViewport({ ratio: 1 })
+  await verse.click()
+  await expect(preview(page)).toContainText('От Иоанна 3:16')
 })

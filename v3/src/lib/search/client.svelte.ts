@@ -14,7 +14,7 @@ export interface SearchTransport {
 
 export interface SearchResults {
   songs: SongRow[]
-  /** Сколько первых песен подошли по названию или номеру; нет — ни одной */
+  /** Сколько первых песен (по названию или номеру) идут выше стихов; нет — ни одной */
   titleCount?: number
   verses: VerseHit[]
 }

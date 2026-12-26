@@ -49,7 +49,7 @@
   })
 
   const songHits = $derived(client.results.songs)
-  /** Первые titleCount песен подошли по названию — они стоят выше стихов */
+  /** Первые titleCount песен — лучшие по названию, они стоят выше стихов */
   const titleCount = $derived(client.results.titleCount ?? 0)
   const isOtherLang = (song: SongRow) => songLangOf(song.id) !== data.songLang
   const verseHits = $derived(client.results.verses)
