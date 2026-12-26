@@ -21,13 +21,13 @@ describe('searchByTitleFirst — песни по названию впереди
     expect(ids[0]).toBe(3)
     // Совпало только второе название — после тех, где совпадение видно
     expect(ids.indexOf(4)).toBeGreaterThan(ids.indexOf(2))
-    expect(new Set(ids.slice(0, titleCount))).toEqual(new Set([2, 3, 4, KK + 1]))
+    expect(ids.slice(0, titleCount)).toEqual([3, 2, 4])
     expect(ids.indexOf(1)).toBeGreaterThanOrEqual(titleCount)
   })
 
   it('внутри названий сначала выбранный язык', () => {
-    const ru = search.searchByTitleFirst('великий бог', 8, 'ru')
-    expect(ru.songs[ru.titleCount - 1].id).toBe(KK + 1)
+    const ru = search.searchByTitleFirst('великий', 8, 'ru')
+    expect(ru.songs.slice(0, ru.titleCount).every((s) => s.id < KK)).toBe(true)
     expect(search.searchByTitleFirst('великий бог', 8, 'kk').songs[0].id).toBe(KK + 1)
   })
 
@@ -53,6 +53,16 @@ describe('searchByTitleFirst — песни по названию впереди
     backend.handle({ seq: 0, type: 'set-songs', songs: rows })
     expect(
       backend.handle({ seq: 1, type: 'search', query: 'великий бог', translation: 'RST' }),
-    ).toMatchObject({ titleCount: 4 })
+    ).toMatchObject({ titleCount: 3 })
+  })
+
+  it('выше стихов не больше трёх песен, остальные не теряются и не повторяются', () => {
+    const many = createSongSearch(
+      Array.from({ length: 6 }, (_, i) => ({ id: i + 1, title: `Ибо так возлюбил ${i}`, text: '-' })),
+    )
+    const { songs, titleCount } = many.searchByTitleFirst('ибо так возлюбил', 8, 'ru')
+    expect(titleCount).toBe(3)
+    expect(new Set(songs.map((s) => s.id)).size).toBe(6)
+    expect(songs).toHaveLength(6)
   })
 })

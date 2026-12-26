@@ -39,8 +39,8 @@ export interface SongSearch {
    */
   search(query: string, limit?: number, lang?: SongLang): SongRow[]
   /**
-   * То же, но песни, подходящие по названию, собраны в начале списка;
-   * titleCount — сколько их. Внутри каждой части сначала идёт язык lang.
+   * То же, но в начале списка — до TITLE_TOP_LIMIT песен, подходящих по
+   * названию; titleCount — сколько их. Внутри каждой части сначала язык lang.
    */
   searchByTitleFirst(query: string, limit?: number, lang?: SongLang): SongMatches
 }
@@ -52,6 +52,12 @@ export interface SongMatches {
 
 /** Сколько песен других языков показывать под песнями выбранного */
 export const OTHER_LANG_LIMIT = 3
+
+/**
+ * Сколько песен по названию ставить выше стихов. Многие песни названы словами
+ * Писания («ибо так возлюбил»): без предела они прятали бы сам стих.
+ */
+export const TITLE_TOP_LIMIT = 3
 
 /** До limit песен языка lang, за ними — сильнейшие из других языков */
 function pickByLang(ranked: SongRow[], limit: number, lang: SongLang): SongRow[] {
@@ -131,8 +137,8 @@ function songSearchOver(index: MiniSearch<SongRow>, songs: SongRow[]): SongSearc
         ...list.filter(isOwn),
         ...list.filter((s) => !isOwn(s)),
       ]
-      const top = ownFirst(picked.filter((s) => titled.has(s)))
-      const rest = ownFirst(picked.filter((s) => !titled.has(s)))
+      const top = ownFirst(picked.filter((s) => titled.has(s))).slice(0, TITLE_TOP_LIMIT)
+      const rest = ownFirst(picked.filter((s) => !top.includes(s)))
       return { songs: [...top, ...rest], titleCount: top.length }
     },
 
