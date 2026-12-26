@@ -188,9 +188,14 @@ export function phaseText(ctx: PhaseContext): string {
  * Ролик открыт на телефоне. Экран /tv/ роликов не показывает; рядом с
  * компьютером ролик идёт в его окне проектора, а телефон им управляет
  */
-export function viewerText(atComputer: boolean, mode: VideoMode): string {
+export function viewerText(atComputer: boolean, mode: VideoMode, started = false): string {
   if (!atComputer) {
     return 'На этом экране ролики YouTube не показываются. Откройте ролик на компьютере: bibleprojector.kz/app.'
+  }
+  if (started) {
+    return mode === 'video'
+      ? 'Ролик на экране проектора. Рекламу пропускают мышью там же.'
+      : 'Музыка идёт с компьютера, на экране — ваши слайды.'
   }
   return mode === 'video'
     ? 'Ролик пойдёт на экране проектора, звук — с компьютера. Если начнётся реклама, «Пропустить» нажимают мышью на экране проектора.'

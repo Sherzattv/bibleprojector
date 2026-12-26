@@ -48,6 +48,11 @@ const hallTime = (page: Page) =>
     .contentFrame()
     .locator('video')
     .evaluate((v: HTMLVideoElement) => v.currentTime)
+const hallMuted = (page: Page) =>
+  player(page)
+    .contentFrame()
+    .locator('video')
+    .evaluate((v: HTMLVideoElement) => v.muted)
 const hallVolume = (page: Page) =>
   player(page)
     .contentFrame()
@@ -95,6 +100,11 @@ test('ролик ведут с телефона: ссылка, показ, па�
   await strip(phone).getByRole('button', { name: 'Громкость ролика' }).tap()
   await strip(phone).getByLabel('Громкость', { exact: true }).fill('30')
   await expect.poll(() => hallVolume(hall)).toBeCloseTo(0.3)
+  await strip(phone).getByRole('button', { name: 'Без звука' }).tap()
+  await expect.poll(() => hallMuted(hall)).toBe(true)
+  await strip(phone).getByRole('button', { name: 'Без звука' }).tap()
+  await expect.poll(() => hallMuted(hall)).toBe(false)
+  await strip(phone).getByRole('button', { name: 'Готово' }).tap()
 
   // Готовят стих и листают вкладки — ролик идёт, плеер под рукой
   await tab(phone, 'Поиск')
@@ -167,9 +177,26 @@ test('музыка песни включается вместе с первым 
   await expect.poll(() => hall.getByRole('main').innerText()).not.toBe(first)
   expect(await playing(page)).toBe(true)
   await expect(strip(phone)).toContainText('Музыка играет')
+
+  // Телефон лежит боком: виден и плеер, и слайд, который сейчас на экране
+  await phone.setViewportSize({ width: 740, height: 360 })
+  await expect(strip(phone).getByRole('button', { name: 'Пауза ролика' })).toBeInViewport()
+  await expect(phone.getByRole('main').getByText('Тысячи лиц, тысячи глаз')).toBeInViewport()
   await strip(phone).getByRole('button', { name: 'Остановить ролик' }).tap()
   await expect.poll(() => playing(page)).toBe(false)
   await expect(hall.getByRole('main')).not.toBeEmpty()
+})
+
+test('музыка по ссылке с телефона: в зале остаётся стих', async ({ browser }) => {
+  const { page, hall, phone } = await desk(browser)
+  await searchAndShow(phone, 'ин 3 16', /^Показать: От Иоанна 3:16/)
+  await expect(hall.getByRole('main')).toContainText('Ибо так возлюбил')
+  await searchAndShow(phone, link(VIDEO.second), /^Включить: Музыка/)
+  await expect.poll(() => playing(page)).toBe(true)
+  await expect(strip(phone)).toContainText('Музыка играет')
+  await expect(phone.getByRole('note')).toContainText('Музыка идёт с компьютера')
+  await expect(hall.getByRole('main')).toContainText('Ибо так возлюбил')
+  await expect(player(hall)).toHaveCount(0)
 })
 
 test('показать нельзя: телефон говорит почему, а в зале ничего не меняется', async ({ browser }) => {

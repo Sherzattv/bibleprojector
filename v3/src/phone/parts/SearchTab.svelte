@@ -15,6 +15,7 @@
   import { formatTime, parseYouTubeLink } from '../../lib/video/youtube-url'
   import type { PhoneActions } from '../actions.svelte'
   import type { PhoneSearch } from '../search.svelte'
+  import { liveLabel } from '../transport'
   import ResultRow from './ResultRow.svelte'
 
   /**
@@ -151,6 +152,10 @@
     if (rows[0]) run(rows[0], false)
   }
 
+  const hint = $derived.by(() => {
+    if (!query.trim()) return 'Недавно на экране'
+    return youtube ? 'Касание откроет ролик, кнопка справа запустит сразу' : 'Касание откроет слайды, «Показать» выведет сразу'
+  })
   const full = $derived(search.songsReady && search.versesReady.includes(data.translation))
 </script>
 
@@ -158,7 +163,7 @@
   <div class="scroll flex min-h-0 flex-1 flex-col gap-1.5 px-3 pt-3 pb-2" role="list" aria-label="Результаты поиска" data-answer={search.client.results.query}>
     <div class="mt-auto"></div>
     {#if list.length}
-      <p class="px-1 text-xs text-muted">{query.trim() ? 'Касание откроет слайды, «Показать» выведет сразу' : 'Недавно на экране'}</p>
+      <p class="px-1 text-xs text-muted">{hint}</p>
     {:else if youtube?.kind === 'unsupported'}
       <p class="px-1 pb-2 text-muted">{youtube.reason}</p>
     {:else if parsed}
@@ -170,12 +175,12 @@
     {/if}
     {#each list as row (row.key)}
       <div role="listitem">
-        <ResultRow title={row.title} note={row.note} ontouch={() => void actions.prefetch(row.source)} onopen={() => run(row, false)} onlive={() => run(row, true)} />
+        <ResultRow title={row.title} note={row.note} action={liveLabel(row.source)} ontouch={() => void actions.prefetch(row.source)} onopen={() => run(row, false)} onlive={() => run(row, true)} />
       </div>
     {/each}
   </div>
 
-  {#if !full}
+  {#if !full && !youtube}
     <div class="flex min-h-9 shrink-0 items-center gap-2 px-4 text-xs text-muted" role="status">
       {#if search.waiting || search.failed}
         <button class="min-h-11 flex-1 text-left text-accent-ink" onclick={() => search.loadFull(data.translation)}>

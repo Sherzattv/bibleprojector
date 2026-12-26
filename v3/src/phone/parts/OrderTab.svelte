@@ -3,6 +3,7 @@
   import { setlist, type SetlistEntry } from '../../lib/show/setlist.svelte'
   import { show } from '../../lib/show/show.svelte'
   import { itemSource, type PhoneActions } from '../actions.svelte'
+  import { liveLabel } from '../transport'
   import ResultRow from './ResultRow.svelte'
 
   /** Порядок служения: пройти по пунктам, собрать, переставить */
@@ -71,7 +72,8 @@
         {:else}
           <ResultRow
             title={item.title}
-            note={KIND[item.kind]}
+            note={item.kind === 'video' && item.mode === 'music' ? 'Музыка с YouTube' : KIND[item.kind]}
+            action={liveLabel(itemSource(item))}
             current={i === setlist.currentIdx}
             ontouch={() => void actions.prefetch(itemSource(item))}
             onopen={() => void actions.openItem(i)}

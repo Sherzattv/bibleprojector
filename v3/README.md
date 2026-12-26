@@ -293,11 +293,10 @@ BroadcastChannel не доходит). Экран отвечает heartbeat, п
 ролик в превью, экран уже загрузил его скрытым и на паузе — GO показывает
 сразу.
 
-Телефон ролик видит, но не запускает (`videoDeck.viewer`), а экран `/tv/`
-роликов не показывает — правила и причины в
-[PHONE-REMOTE.md](../docs/PHONE-REMOTE.md#ролики-youtube). Для кнопок на
-телефоне всё готово: `commands.player(normalizePlayerCommand(message))` —
-команда, `videoDeck.snapshot()` — состояние, оба проходят через JSON.
+У телефона плееров нет (`videoDeck.viewer`): он просит компьютер
+(`videoDeck.ask` → `performAsks`) и видит его доклад (`VideoReport`,
+`video/remote.ts`). Экран `/tv/` роликов не показывает. Правила и причины — в
+[PHONE-REMOTE.md](../docs/PHONE-REMOTE.md#ролики-youtube).
 
 Право на звук. Chrome пускает звук в попап, открытый по нажатию в пульте, и
 сохраняет это право, когда страница перезагружает себя сама; после `F5`

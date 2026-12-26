@@ -27,7 +27,14 @@
       (player.phase === 'starting' || player.phase === 'buffering') &&
       now.value - player.at > AD_HINT_MS,
   )
+  const alarm = $derived(waiting || player?.phase === 'error' || player?.phase === 'blocked')
   let volumeOpen = $state(false)
+  // Ушли на другую вкладку или ролик сменился — снова главные кнопки
+  const place = $derived(`${actions.tab} ${player?.role} ${player?.videoId}`)
+  $effect(() => {
+    void place
+    volumeOpen = false
+  })
 
   const note = $derived.by(() => {
     if (!player) return ''
@@ -57,43 +64,26 @@
 </script>
 
 {#if player}
-  <section aria-label="Плеер" class="mb-2 border-b border-stroke pb-2">
-    <div class="mb-1.5 flex items-baseline gap-2">
+  <!-- Телефон лежит боком: высоты мало, поэтому всё в одну строку -->
+  <section aria-label="Плеер" class="mb-2 border-b border-stroke pb-2 short:mb-1.5 short:flex short:items-center short:gap-3 short:pb-1.5">
+    <div class="mb-1.5 flex items-baseline gap-2 short:mb-0 short:w-44 short:shrink-0">
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold">{player.title}</div>
-        <div class="text-xs {waiting || player.phase === 'error' || player.phase === 'blocked' ? 'text-amber' : 'text-muted'}" role="status">{note}</div>
+        <div class="text-xs short:line-clamp-2 {alarm ? 'text-amber' : 'text-muted'}" role="status">{note}</div>
       </div>
       {#if left !== null}
-        <span class="shrink-0 font-mono text-lg font-semibold tabular-nums" aria-label="Осталось {formatTime(left)}">−{formatTime(left)}</span>
+        <span class="shrink-0 font-mono text-lg font-semibold tabular-nums short:text-base" aria-label="Осталось {formatTime(left)}">−{formatTime(left)}</span>
       {/if}
     </div>
-    <div class="grid grid-cols-5 gap-1.5">
-      <button
-        class={button}
-        aria-label={running ? 'Пауза ролика' : 'Играть ролик'}
-        disabled={player.phase === 'error'}
-        onclick={() => actions.player({ type: running ? 'pause' : 'play' })}
-      >{#if running}<Pause size={20} fill="currentColor" />{:else}<Play size={20} fill="currentColor" />{/if}</button>
-      <button class={button} aria-label="Назад на 10 секунд" onclick={() => actions.player({ type: 'skip', by: -SKIP_SECONDS })}>
-        <span class="flex items-center gap-1"><RotateCcw size={16} />10</span>
-      </button>
-      <button class={button} aria-label="Вперёд на 10 секунд" onclick={() => actions.player({ type: 'skip', by: SKIP_SECONDS })}>
-        <span class="flex items-center gap-1">10<RotateCw size={16} /></span>
-      </button>
-      <button class="{button} {volumeOpen ? 'border-accent' : ''}" aria-label="Громкость ролика" aria-expanded={volumeOpen} onclick={() => (volumeOpen = !volumeOpen)}>
-        {#if player.muted || player.volume === 0}<VolumeX size={20} class="text-amber" />{:else}<Volume2 size={20} />{/if}
-      </button>
-      <button class="{button} text-live-ink" aria-label="Остановить ролик" onclick={() => actions.player({ type: 'stop' })}>
-        <Square size={18} fill="currentColor" />
-      </button>
-    </div>
     {#if volumeOpen}
-      <div class="mt-1.5 flex h-12 items-center gap-3">
+      <!-- Вместо кнопок, а не под ними: списку на маленьком телефоне нужно место -->
+      <div class="flex h-12 flex-1 items-center gap-2 short:h-10">
         <button
-          class="h-11 shrink-0 rounded border border-stroke-2 bg-panel-2 px-3 text-sm"
+          class="{button} w-12 shrink-0 {player.muted ? 'border-amber text-amber' : ''}"
+          aria-label="Без звука"
           aria-pressed={player.muted}
-          onclick={() => actions.player({ type: 'mute', on: !player.muted })}>{player.muted ? 'Включить звук' : 'Без звука'}</button
-        >
+          onclick={() => actions.player({ type: 'mute', on: !player.muted })}
+        >{#if player.muted || player.volume === 0}<VolumeX size={20} />{:else}<Volume2 size={20} />{/if}</button>
         <input
           type="range"
           min="0"
@@ -105,6 +95,28 @@
           oninput={(e) => videoDeck.ask({ type: 'volume', value: e.currentTarget.valueAsNumber })}
         />
         <span class="w-11 shrink-0 text-right text-sm tabular-nums">{player.volume}%</span>
+        <button class="{button} shrink-0 px-3" onclick={() => (volumeOpen = false)}>Готово</button>
+      </div>
+    {:else}
+      <div class="grid flex-1 grid-cols-5 gap-1.5">
+        <button
+          class={button}
+          aria-label={running ? 'Пауза ролика' : 'Играть ролик'}
+          disabled={player.phase === 'error'}
+          onclick={() => actions.player({ type: running ? 'pause' : 'play' })}
+        >{#if running}<Pause size={20} fill="currentColor" />{:else}<Play size={20} fill="currentColor" />{/if}</button>
+        <button class={button} aria-label="Назад на 10 секунд" onclick={() => actions.player({ type: 'skip', by: -SKIP_SECONDS })}>
+          <span class="flex items-center gap-1"><RotateCcw size={16} />10</span>
+        </button>
+        <button class={button} aria-label="Вперёд на 10 секунд" onclick={() => actions.player({ type: 'skip', by: SKIP_SECONDS })}>
+          <span class="flex items-center gap-1">10<RotateCw size={16} /></span>
+        </button>
+        <button class={button} aria-label="Громкость ролика" onclick={() => (volumeOpen = true)}>
+          {#if player.muted || player.volume === 0}<VolumeX size={20} class="text-amber" />{:else}<Volume2 size={20} />{/if}
+        </button>
+        <button class="{button} text-live-ink" aria-label="Остановить ролик" onclick={() => actions.player({ type: 'stop' })}>
+          <Square size={18} fill="currentColor" />
+        </button>
       </div>
     {/if}
   </section>
