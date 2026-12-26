@@ -5,6 +5,7 @@ import {
   nextIndex,
   optionIndex,
   pickActionAt,
+  youtubeOptions,
   type OmniOption,
 } from '../../src/lib/search/omni-list'
 
@@ -203,5 +204,14 @@ describe('createDeferredClose — закрытие выпадашки по blur'
     deferred.onBlur()
     vi.runAllTimers()
     expect(closed).toBe(2)
+  })
+})
+
+describe('ссылка YouTube', () => {
+  it('Enter — видео в превью, Ctrl+Enter — сразу в эфир, стрелка — музыка', () => {
+    const options = youtubeOptions()
+    expect(pickActionAt(options, -1, false)).toEqual({ type: 'youtube', index: 0, live: false })
+    expect(pickActionAt(options, -1, true)).toEqual({ type: 'youtube', index: 0, live: true })
+    expect(pickActionAt(options, 1, false)).toEqual({ type: 'youtube', index: 1, live: false })
   })
 })

@@ -7,10 +7,13 @@ import {
   type TextStore,
 } from '../utils/storage'
 
+import { normalizeVideoRef, type VideoMode, type VideoRef } from '../video/protocol'
+
 export type HistorySource =
   | { kind: 'song'; id: number }
   | { kind: 'bible'; code: string; chapter: number; verse: number }
   | { kind: 'note'; title: string; text: string }
+  | ({ kind: 'video'; mode: VideoMode } & VideoRef)
 
 export interface HistoryEntry {
   title: string
@@ -46,6 +49,9 @@ function isHistoryEntry(value: unknown): value is HistoryEntry {
       Number.isInteger(source.verse) &&
       Number(source.verse) > 0
     )
+  }
+  if (source.kind === 'video') {
+    return (source.mode === 'video' || source.mode === 'music') && normalizeVideoRef(source) !== null
   }
   return (
     source.kind === 'note' &&

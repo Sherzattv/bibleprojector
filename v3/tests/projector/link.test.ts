@@ -510,3 +510,60 @@ describe('протокол: свои файлы', () => {
   })
 
 })
+
+describe('ролик YouTube между пультом и экраном', () => {
+  const plan = {
+    session: 's1', videoId: 'M7lc1UVf-VE', startAt: 0, play: true, seek: null, volume: 80, muted: false,
+  }
+  const status = {
+    session: 's1', phase: 'playing' as const, time: 3, duration: 10, asked: true, error: null, title: '',
+  }
+
+  it('план едет вместе с состоянием, доклад — обратно', () => {
+    const [a, b] = linkedPair()
+    const link = new ProjectorLink(a)
+    const display = new DisplayReceiver(b)
+    const got = vi.fn()
+    link.onVideoStatus = got
+    link.sendState({ kind: 'video' }, null, plan)
+    expect(display.video).toEqual(plan)
+    display.reportVideo(status)
+    expect(got).toHaveBeenCalledWith(status)
+    link.sendState({ kind: 'empty' }, null, null)
+    expect(display.video).toBeNull()
+  })
+
+  it('перезагруженный экран получает план с нужного места', () => {
+    const [a, b] = linkedPair()
+    const link = new ProjectorLink(a)
+    link.sendState({ kind: 'video' }, null, plan)
+    link.videoOnHello = () => ({ ...plan, startAt: 42 })
+    expect(new DisplayReceiver(b).video).toEqual({ ...plan, startAt: 42 })
+  })
+
+  it('битый план и битый доклад не роняют ни экран, ни пульт', () => {
+    const [a, b] = linkedPair()
+    const link = new ProjectorLink(a)
+    const display = new DisplayReceiver(b)
+    link.onVideoStatus = vi.fn()
+    a.post({ type: 'state', content: {}, settings: null, video: { videoId: 5 } })
+    b.post({ type: 'video-status', status: 'что?' })
+    expect(display.video).toBeNull()
+    expect(link.onVideoStatus).not.toHaveBeenCalled()
+  })
+
+  it('экран сообщает про звук и как он открыт; без связи пульт этого не помнит', () => {
+    const [a, b] = linkedPair()
+    const link = new ProjectorLink(a)
+    const display = new DisplayReceiver(b)
+    expect(link.displaySound).toBeNull()
+    display.sound = false
+    display.presentation = true
+    display.reportVitals()
+    expect(link.displaySound).toBe(false)
+    expect(link.displayPresentation).toBe(true)
+    link.markDisconnected()
+    expect(link.displaySound).toBeNull()
+    expect(link.displayPresentation).toBe(false)
+  })
+})

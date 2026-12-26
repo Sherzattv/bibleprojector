@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { X } from '@lucide/svelte'
+  import { overlays } from '../../ui/overlays.svelte'
 
   /**
    * Новая заметка для экрана: заголовок и текст. Пустой заголовок —
@@ -14,6 +16,10 @@
 
   let title = $state('')
   let text = $state('')
+
+  $effect(() => {
+    if (open) return untrack(() => overlays.enter())
+  })
 
   function close() {
     open = false

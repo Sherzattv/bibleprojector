@@ -67,3 +67,16 @@ describe('parseEntries', () => {
     expect(parseEntries('{"items": 5}')).toBeNull()
   })
 })
+
+describe('ролики YouTube в порядке служения', () => {
+  const ref = { videoId: 'M7lc1UVf-VE', start: 12, title: 'Ролик' }
+  it('видео, музыка и песня со связанным роликом', () => {
+    expect(normalizeEntry({ kind: 'video', mode: 'video', ...ref })).toEqual({ kind: 'video', mode: 'video', ...ref })
+    expect(normalizeEntry({ kind: 'video', mode: 'music', ...ref })).toMatchObject({ mode: 'music' })
+    expect(normalizeEntry({ kind: 'song', id: 1, title: 'Песня', music: ref })).toEqual({ kind: 'song', id: 1, title: 'Песня', music: ref })
+  })
+  it('битый ролик отбрасывается, битая связь песню не портит', () => {
+    expect(normalizeEntry({ kind: 'video', title: 'Ролик', videoId: 'x' })).toBeNull()
+    expect(normalizeEntry({ kind: 'song', id: 1, title: 'Песня', music: { videoId: 'x' } })).toEqual({ kind: 'song', id: 1, title: 'Песня' })
+  })
+})

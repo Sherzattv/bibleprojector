@@ -11,6 +11,15 @@ import { projSettings } from '../projection/settings.svelte'
 import { serviceScreen } from '../projection/service-screen.svelte'
 import { songLangInfo, songLangOf } from '../songs/languages'
 import { resolveSong } from '../songs/resolve'
+import { videoDeck } from '../video/deck.svelte'
+import { videoLibrary } from '../video/library.svelte'
+import { isFatalError, playerErrorText } from '../video/messages'
+import {
+  PLAYER_ERROR,
+  type PlayerCommand,
+  type VideoMode,
+  type VideoRef,
+} from '../video/protocol'
 
 /** Почему песня не открылась: база её языка ещё едет, упала или песни в ней нет */
 function songMissingNotice(id: number, label?: string): string {
@@ -21,6 +30,99 @@ function songMissingNotice(id: number, label?: string): string {
   if (status === 'loading') return `${base} ещё загружаются — попробуйте через пару секунд`
   if (status === 'error') return `${base} не загрузились — песня ${name} недоступна`
   return `Песня ${name} не найдена в каталоге`
+}
+
+/** Почему ролик сейчас запускать нельзя; null — можно */
+function videoObstacle(mode: VideoMode): string | null {
+  if (!videoDeck.online) return 'Нет интернета: ролик не заиграет. На экране ничего не изменилось.'
+  const status = mode === 'music' ? videoDeck.desk.status : videoDeck.preview.status
+  if (status?.phase === 'error' && isFatalError(status.error)) {
+    return playerErrorText(status.error!)
+  }
+  // GO нажали раньше, чем ответил плеер, а справка уже знает, что ролика нет
+  const { lookup } = videoDeck
+  const ref = mode === 'music' ? videoDeck.openMusic : videoDeck.preview.ref
+  const unanswered = !status || status.phase === 'loading'
+  if (unanswered && lookup?.result === 'missing' && lookup.videoId === ref?.videoId) {
+    return playerErrorText(PLAYER_ERROR.notFound)
+  }
+  return null
+}
+
+/** Есть ли у пульта связь с экраном проектора — сообщает App при запуске */
+let screenConnected: () => boolean = () => true
+export function watchScreen(connected: () => boolean): void {
+  screenConnected = connected
+}
+
+/**
+ * GO по открытому ролику. Пока в превью тот же ролик, что и в эфире, GO —
+ * это пауза и продолжение: второй запуск с начала посреди показа не нужен
+ * никому, а Space на видео привыкли нажимать именно так.
+ */
+function goVideo(mode: VideoMode): void {
+  if (mode === 'music') {
+    if (videoDeck.desk.holds(videoDeck.openMusic) && videoDeck.desk.busy && !videoDeck.onAir) {
+      videoDeck.command({ type: 'toggle' })
+      return
+    }
+    const obstacle = videoObstacle(mode)
+    if (obstacle) return ui.notify(obstacle)
+    // Картинка в зале остаётся прежней, но со своим звуком ролик уходит
+    if (videoDeck.onAir) {
+      show.clear()
+      videoDeck.leaveAir()
+    }
+    videoDeck.startMusic()
+    show.awaitingFirstGo = false
+    rememberInHistory()
+    return
+  }
+  const phase = videoDeck.screen.phase
+  if (show.videoOnAir && phase !== 'ended' && phase !== 'error') {
+    if (serviceScreen.mode !== 'off') {
+      serviceScreen.hide()
+      videoDeck.command({ type: 'play' })
+    } else if (show.blackout) {
+      ui.notify('Экран чёрный. Нажмите B, и ролик продолжится.')
+    } else videoDeck.command({ type: 'toggle' })
+    return
+  }
+  const obstacle = videoObstacle(mode)
+  if (obstacle) return ui.notify(obstacle)
+  if (!screenConnected()) {
+    return ui.notify('Экран проектора не открыт: ролик негде показать. Нажмите «Открыть экран».')
+  }
+  if (serviceScreen.mode !== 'off') serviceScreen.hide()
+  applyItemBackground()
+  show.go()
+  if (show.source?.kind === 'video') videoDeck.takeAir(show.source)
+  rememberInHistory()
+}
+
+/** Пункт порядка служения со своим фоном: включаем вместе с первым слайдом */
+function applyItemBackground(): void {
+  if (!show.itemBackground) return
+  projSettings.setBackground(show.itemBackground)
+  show.itemBackground = null
+}
+
+function rememberInHistory(): void {
+  const source = show.source
+  if (!source) return
+  if (source.kind === 'bible') {
+    const live = show.liveSlide
+    if (!live) return
+    history.push({
+      title: show.title,
+      reference: live.reference,
+      source: { ...source, verse: live.verse ?? 0 },
+    })
+  } else if (source.kind === 'song') {
+    history.push({ title: show.title, reference: show.baseReference, source })
+  } else {
+    history.push({ title: source.title, reference: source.title, source })
+  }
 }
 
 export const commands = {
@@ -35,6 +137,7 @@ export const commands = {
       return false
     }
     show.loadSong(song)
+    videoDeck.openAsMusic(videoLibrary.musicOf(song.id, show.baseReference))
     return true
   },
 
@@ -43,48 +146,88 @@ export const commands = {
       ui.notify(`Глава ${code} ${chapter} не найдена в переводе ${data.translation}`)
       return false
     }
+    videoDeck.openAsMusic(null)
     return true
   },
 
   openNote(title: string, text: string): void {
     show.loadNote(title, text)
+    videoDeck.openAsMusic(null)
+  },
+
+  /** Открыть ролик YouTube: видео на экран зала или музыку в пульте */
+  openVideo(ref: VideoRef, mode: VideoMode): void {
+    show.loadVideo(ref, mode)
+    videoLibrary.remember(ref)
+    if (mode === 'video') videoDeck.openAsVideo(ref)
+    else videoDeck.openAsMusic(ref)
+    if (!videoDeck.online) {
+      ui.notify('Нет интернета: ролик пока не заиграет. Песни и стихи работают как обычно.')
+    }
+  },
+
+  /** Связать ролик с открытой песней: в следующий раз откроются вместе */
+  linkMusic(ref: VideoRef): boolean {
+    const source = show.source
+    if (source?.kind !== 'song') return false
+    videoLibrary.remember(ref)
+    videoLibrary.linkSong(source.id, show.baseReference, ref)
+    videoDeck.openAsMusic(ref)
+    ui.notify(`Музыка связана с песней «${show.title}»`)
+    return true
+  },
+
+  unlinkMusic(): void {
+    if (show.source?.kind !== 'song') return
+    videoLibrary.unlinkSong(show.baseReference)
+    videoDeck.openAsMusic(null)
+  },
+
+  /** Команда плееру — от кнопок, клавиш или другого пульта */
+  player(command: PlayerCommand): void {
+    if (command.type !== 'stop') {
+      videoDeck.command(command)
+      return
+    }
+    if (videoDeck.onAir) {
+      show.clear()
+      videoDeck.leaveAir()
+    } else videoDeck.stopMusic()
   },
 
   /** Повторно открыть то, что уже было в эфире (история); label — подпись записи */
   openSource(source: HistorySource, label?: string): boolean {
     if (source.kind === 'song') return commands.openSong(source.id, label)
     if (source.kind === 'bible') return commands.openRef(source.code, source.chapter, source.verse)
+    if (source.kind === 'video') {
+      const { videoId, start, title } = source
+      commands.openVideo({ videoId, start, title }, source.mode)
+      return true
+    }
     commands.openNote(source.title, source.text)
     return true
   },
 
   go(): void {
     if (!show.slides.length) return
+    if (show.source?.kind === 'video') return goVideo(show.source.mode)
     // GO во время отсчёта или заставки — оператор начинает служение:
     // служебный экран уходит, в эфир идёт превью (а не следующая строка)
     if (serviceScreen.mode !== 'off') serviceScreen.hide()
     // Подсветка строк в песне: GO сначала идёт по строкам живого слайда
     else if (projSettings.lineHighlight && show.stepLine()) return
-    // Пункт порядка служения со своим фоном: включаем вместе с первым слайдом
-    if (show.itemBackground) {
-      projSettings.setBackground(show.itemBackground)
-      show.itemBackground = null
-    }
+    applyItemBackground()
+    const first = show.awaitingFirstGo
     show.go()
-    const live = show.liveSlide
-    const source = show.source
-    if (!live || !source) return
-    if (source.kind === 'bible') {
-      history.push({
-        title: show.title,
-        reference: live.reference,
-        source: { ...source, verse: live.verse ?? 0 },
-      })
-    } else if (source.kind === 'song') {
-      history.push({ title: show.title, reference: show.baseReference, source })
-    } else {
-      history.push({ title: source.title, reference: source.title, source })
+    if (!show.liveSlide) return
+    // Экран занял слайд — ролик уступает. Музыка из пульта играет дальше
+    videoDeck.leaveAir()
+    if (first && videoDeck.openMusic && videoDeck.startWithGo) {
+      const obstacle = videoObstacle('music')
+      if (obstacle) ui.notify(`Музыка не включилась. ${obstacle.replace(/ На экране.*$/, '')}`)
+      else videoDeck.startMusic()
     }
+    rememberInHistory()
   },
 
   next(): void {
@@ -102,6 +245,7 @@ export const commands = {
   clearLive(): void {
     show.clear()
     serviceScreen.hide()
+    videoDeck.leaveAir()
   },
 
   /** Второй перевод на экране; null — выключить */

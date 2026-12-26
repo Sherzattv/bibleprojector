@@ -11,11 +11,17 @@ import {
   type ItemBackground,
   type SetlistEntry,
 } from './setlist-entries'
+import { videoLibrary } from '../video/library.svelte'
+import { FALLBACK_TITLE, type VideoMode } from '../video/protocol'
 
 export type { ItemBackground, SetlistEntry }
 
 const STORAGE_KEY = 'bp3-setlist-v1'
 const LEGACY_STORAGE_KEY = 'bible_setlist'
+
+function serialize(items: readonly SetlistEntry[], pretty: boolean): string {
+  return JSON.stringify({ version: 1, items }, null, pretty ? 2 : 0)
+}
 
 export class SetlistState {
   items = $state<SetlistEntry[]>([])
@@ -44,7 +50,7 @@ export class SetlistState {
   }
 
   private persist() {
-    this.store.set(STORAGE_KEY, this.exportJson(false))
+    this.store.set(STORAGE_KEY, serialize(this.items, false))
   }
 
   /** Заменить пункт i и сохранить порядок */
@@ -66,6 +72,9 @@ export class SetlistState {
       }
     } else if (item.kind === 'bible') {
       if (!commands.openRef(item.code, item.chapter, item.verse)) return
+    } else if (item.kind === 'video') {
+      const { videoId, start, title, mode } = item
+      commands.openVideo({ videoId, start, title }, mode)
     } else {
       commands.openNote(item.title, item.text)
     }
@@ -74,6 +83,42 @@ export class SetlistState {
     // менять то, что сейчас видит зал
     show.itemBackground = item.background ? { ...item.background } : null
     ui.clearNotice()
+  }
+
+  /** Пункт после открытого; null — открытый последний или открыт не из порядка */
+  get nextItem(): SetlistEntry | null {
+    return this.currentIdx < 0 ? null : (this.items[this.currentIdx + 1] ?? null)
+  }
+
+  /** Следующий пункт — в превью. На экране при этом ничего не меняется */
+  openNext(): boolean {
+    if (!this.nextItem) return false
+    this.open(this.currentIdx + 1)
+    return true
+  }
+
+  /** Оператор поменял у ролика начало или режим — пункт порядка запоминает */
+  updateVideo(i: number, patch: { videoId: string; start: number; mode: VideoMode }) {
+    const item = this.items[i]
+    if (item?.kind !== 'video' || item.videoId !== patch.videoId) return
+    this.replaceItem(i, { ...item, start: patch.start, mode: patch.mode })
+  }
+
+  /** YouTube сообщил название ролика, который добавили просто по ссылке */
+  renameVideo(videoId: string, title: string) {
+    if (
+      !this.items.some(
+        (it) => it.kind === 'video' && it.videoId === videoId && it.title === FALLBACK_TITLE,
+      )
+    ) {
+      return
+    }
+    this.items = this.items.map((it) =>
+      it.kind === 'video' && it.videoId === videoId && it.title === FALLBACK_TITLE
+        ? { ...it, title }
+        : it,
+    )
+    this.persist()
   }
 
   /** Привязать фон к пункту или снять привязку (null) */
@@ -116,6 +161,8 @@ export class SetlistState {
         verse,
         title: show.previewSlide?.reference || show.title,
       }
+    } else if (source.kind === 'video') {
+      entry = { ...source }
     } else {
       entry = { kind: 'note', title: source.title, text: source.text }
     }
@@ -152,13 +199,24 @@ export class SetlistState {
   }
 
   exportJson(pretty = true): string {
-    return JSON.stringify({ version: 1, items: this.items }, null, pretty ? 2 : 0)
+    // Связь песни с роликом хранится отдельно от порядка — в файл кладём и её,
+    // иначе на другом компьютере песня откроется без музыки
+    const items = this.items.map((item) => {
+      const music = item.kind === 'song' ? videoLibrary.musicOf(item.id, item.title) : null
+      return music ? { ...item, music } : item
+    })
+    return serialize(items, pretty)
   }
 
   importJson(raw: string): boolean {
     const entries = parseEntries(raw, true)
     if (!entries) return false
-    this.items = entries
+    this.items = entries.map((entry) => {
+      if (entry.kind !== 'song' || !entry.music) return entry
+      const { music, ...song } = entry
+      videoLibrary.linkSong(song.id, song.title, music)
+      return song
+    })
     this.currentIdx = -1
     this.persist()
     return true

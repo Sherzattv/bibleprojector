@@ -139,19 +139,29 @@ export type ProjectionContent =
       secondary?: SecondaryText
     }
   | { kind: 'note'; text: string; title: string }
+  /**
+   * Экран целиком отдан плееру YouTube. Пауза, конец ролика и blackout —
+   * это уже другое содержимое: закрывать сам плеер YouTube запрещает
+   */
+  | { kind: 'video'; videoId: string }
 
 export function buildContent(input: {
   blackout: boolean
-  kind: 'song' | 'bible' | 'note' | null
+  kind: 'song' | 'bible' | 'note' | 'video' | null
   liveSlide: { text: string; reference: string; secondary?: SecondaryText } | null
   /** Подсвеченная строка песни; undefined — подсветка выключена */
   line?: number
   /** Включённый служебный экран перекрывает слайды */
   service?: ServiceContent | null
+  /** Ролик, который сейчас должен быть виден; null — на паузе, доиграл или ошибка */
+  video?: { videoId: string } | null
 }): ProjectionContent {
   if (input.blackout) return { kind: 'blackout' }
   if (input.service) return input.service
   if (!input.liveSlide || !input.kind) return { kind: 'empty' }
+  if (input.kind === 'video') {
+    return input.video ? { kind: 'video', videoId: input.video.videoId } : { kind: 'empty' }
+  }
   if (input.kind === 'note') {
     return { kind: 'note', text: input.liveSlide.text, title: input.liveSlide.reference }
   }

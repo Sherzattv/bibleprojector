@@ -8,6 +8,16 @@ export type OmniOption =
   | { kind: 'ref' }
   | { kind: 'verse'; index: number }
   | { kind: 'song'; index: number }
+  /** Распознанная ссылка YouTube: видео на экран или музыка */
+  | { kind: 'youtube'; index: number }
+
+/** Что можно сделать с роликом — в том же порядке, что строки на экране */
+export const YOUTUBE_MODES = ['video', 'music'] as const
+
+/** Вставили ссылку YouTube: искать нечего, выбор только из двух режимов */
+export function youtubeOptions(): OmniOption[] {
+  return YOUTUBE_MODES.map((_, index) => ({ kind: 'youtube', index }))
+}
 
 /**
  * Порядок опций — тот же, что на экране: точная ссылка, песни с подходящим
@@ -89,10 +99,13 @@ export function pickActionAt(
   | { type: 'ref'; live: boolean }
   | { type: 'verse'; index: number }
   | { type: 'song'; index: number }
+  | { type: 'youtube'; index: number; live: boolean }
   | null {
   if (!options.length) return null
   const option = options[activeIdx >= 0 && activeIdx < options.length ? activeIdx : 0]
   if (option.kind === 'ref') return { type: 'ref', live: withModifier }
+  // Ссылка на ролик — такая же точная, как ссылка на стих
+  if (option.kind === 'youtube') return { type: 'youtube', index: option.index, live: withModifier }
   if (option.kind === 'verse') return { type: 'verse', index: option.index }
   return { type: 'song', index: option.index }
 }

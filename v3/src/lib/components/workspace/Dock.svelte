@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight, Play, SquareSlash, X, RotateCw } from '@lucide/svelte'
+  import { ChevronLeft, ChevronRight, Pause, Play, SquareSlash, X, RotateCw } from '@lucide/svelte'
   import { show } from '../../show/show.svelte'
   import { data, TRANSLATIONS } from '../../data/db.svelte'
   import { commands } from '../../show/commands.svelte'
+  import { videoDeck } from '../../video/deck.svelte'
+  import { SKIP_SECONDS } from '../../video/protocol'
   import TranslationPicker from './TranslationPicker.svelte'
   import ServiceScreenPanel from './ServiceScreenPanel.svelte'
 
@@ -14,6 +16,24 @@
     'flex h-7 items-center gap-1.5 rounded border border-stroke-2 bg-panel-2 px-2 text-sm font-medium text-muted hover:bg-hover hover:text-ink disabled:opacity-40 disabled:pointer-events-none'
   const kbd = 'font-mono text-2xs text-faint'
 
+  // Ролик из превью уже на экране: Space ставит его на паузу и продолжает,
+  // стрелки перематывают — кнопки дока говорят и делают то же самое
+  const onAirVideo = $derived(show.videoOnAir)
+  const goLabel = $derived.by(() => {
+    const started = onAirVideo && !['ended', 'error'].includes(videoDeck.screen.phase)
+    const music =
+      show.source?.kind === 'video' && show.source.mode === 'music' &&
+      !videoDeck.onAir && videoDeck.desk.holds(videoDeck.openMusic) && videoDeck.desk.busy
+    if (!started && !music) return 'go'
+    return (started ? videoDeck.screen : videoDeck.desk).playing && !show.blackout ? 'pause' : 'resume'
+  })
+
+  function step(direction: -1 | 1) {
+    if (onAirVideo) commands.player({ type: 'skip', by: direction * SKIP_SECONDS })
+    else if (direction < 0) commands.prev()
+    else commands.next()
+  }
+
   const failedTranslations = $derived(
     TRANSLATIONS.filter(([code]) => data.translationStatus[code] === 'error').map(([code]) => code),
   )
@@ -24,11 +44,11 @@
 </script>
 
 <div class="dock flex shrink-0 items-center gap-1.5 border-t border-stroke bg-panel px-2.5 py-2">
-  <button class={btn} onclick={() => commands.prev()} disabled={!show.slides.length}>
-    <ChevronLeft size={14} />Назад <kbd class={kbd}>←</kbd>
+  <button class={btn} onclick={() => step(-1)} disabled={!show.slides.length}>
+    <ChevronLeft size={14} />{onAirVideo ? '−10 с' : 'Назад'} <kbd class={kbd}>←</kbd>
   </button>
-  <button class={btn} onclick={() => commands.next()} disabled={!show.slides.length}>
-    Вперёд<ChevronRight size={14} /> <kbd class={kbd}>→</kbd>
+  <button class={btn} onclick={() => step(1)} disabled={!show.slides.length}>
+    {onAirVideo ? '+10 с' : 'Вперёд'}<ChevronRight size={14} /> <kbd class={kbd}>→</kbd>
   </button>
 
   <button
@@ -36,7 +56,8 @@
     disabled={!show.slides.length}
     class="mx-1 flex h-7 items-center gap-2 rounded bg-go px-4 text-sm font-bold text-white hover:bg-go-hover disabled:pointer-events-none disabled:opacity-40"
   >
-    <Play size={13} fill="currentColor" />GO
+    {#if goLabel === 'pause'}<Pause size={13} fill="currentColor" />Пауза
+    {:else}<Play size={13} fill="currentColor" />{goLabel === 'resume' ? 'Играть' : 'GO'}{/if}
     <kbd class="font-mono text-2xs font-normal text-white/60">Space</kbd>
   </button>
 

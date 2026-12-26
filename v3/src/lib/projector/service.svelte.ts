@@ -269,6 +269,20 @@ export function requestDisplayFullscreen(): void {
   enterFullscreen(win)
 }
 
+/**
+ * Экран перезагрузили, и браузер не даёт ему звук, пока в этом окне не
+ * нажмут. Ставим окно проектора в фокус — тогда хватит пробела, мышь на
+ * другой монитор вести не нужно. Подсказку покажет и сам экран.
+ */
+export function requestDisplaySound(): void {
+  link?.command('ask-sound')
+  const win = displayWindow
+  if (win && !win.closed) {
+    win.focus()
+    ui.notify('Теперь нажмите пробел: экран проектора получит звук.')
+  } else ui.notify('Щёлкните мышью по экрану проектора: он получит звук.')
+}
+
 /** Закрыть окно проектора */
 export function closeDisplayWindow(): void {
   // Экран, который вывел браузер, закрывается через terminate — window.close

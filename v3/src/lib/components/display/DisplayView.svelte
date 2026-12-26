@@ -20,6 +20,8 @@
   import CountdownScreen from './CountdownScreen.svelte'
   import WelcomeScreen from './WelcomeScreen.svelte'
   import LowerThirdScreen from './LowerThirdScreen.svelte'
+  import PlayerFrame from '../video/PlayerFrame.svelte'
+  import { watchSound } from '../../projector/display-sound'
 
   // Экран, который вывел сам браузер (Presentation API), живёт в изолированном
   // профиле: BroadcastChannel туда не добивает, сообщения ходят через
@@ -30,6 +32,7 @@
   if (presentation) {
     // Такой экран уже занимает весь монитор — докладываем это пульту
     receiver.fullscreen = true
+    receiver.presentation = true
     // Контроллер подключается позже старта: стартовое hello ушло в пустоту,
     // здороваемся с каждым новым соединением заново
     presentation.onOpen = () => receiver.hello()
@@ -51,6 +54,47 @@
   // Затемнение плавное всегда, кроме «резко»: полсекунды минимум, иначе глаз
   // воспринимает его как мигание
   const blackoutMs = $derived(motion.kind === 'cut' ? 0 : Math.max(500, settings.transitionMs))
+
+  // ── Ролик YouTube ──────────────────────────────────────────────────
+  // Плеер занимает весь экран и лежит выше всего остального: закрывать его
+  // или рисовать поверх нельзя. Поэтому на паузе, в конце, при blackout и
+  // ошибке он уходит с экрана целиком, а под ним уже стоит наш фон.
+  let videoStage = $state<HTMLDivElement>()
+  let videoShown = $state(false)
+  let videoBlocked = $state(false)
+  /** Пульт просит разрешить звук заранее, до показа */
+  let soundAsked = $state(false)
+  let soundAllowed = true
+  let playerFrame = $state<PlayerFrame>()
+
+  function onVideoShown(shown: boolean) {
+    // Стиль меняем сразу, не дожидаясь отрисовки: запускать можно только
+    // плеер, который уже видно
+    if (videoStage) videoStage.style.visibility = shown ? 'visible' : 'hidden'
+    videoShown = shown
+  }
+
+  $effect(() =>
+    watchSound((allowed) => {
+      soundAllowed = allowed
+      receiver.sound = allowed
+      receiver.reportVitals()
+      if (!allowed || !(videoBlocked || soundAsked)) return
+      soundAsked = false
+      playerFrame?.retryBlocked()
+      // Клавиши нужны пульту, а не экрану
+      try {
+        ;(window.opener as Window | null)?.focus()
+      } catch {
+        // Пульт закрыт или экран открыт не им — фокус останется здесь
+      }
+    }),
+  )
+
+  // Под плеером фон не виден — зря видеокарту не нагружаем: ролику она нужнее
+  const background = $derived(
+    videoShown ? { ...settings.background, preset: 'black' } : settings.background,
+  )
 
   // Ключ содержимого: меняется — играет переход. Подсветка строки (line)
   // в ключ не входит — строка перетекает сама, слайд не пересоздаётся
@@ -112,6 +156,7 @@
     if (cmd === 'close') window.close()
     else if (cmd === 'reload') reloadForUpdate()
     else if (cmd === 'fullscreen' && !document.fullscreenElement) enterFullscreen()
+    else if (cmd === 'ask-sound') soundAsked = !soundAllowed
   }
 </script>
 
@@ -126,7 +171,7 @@
   ondblclick={toggleFullscreen}
 >
   {#if !lowerThird}
-    <MotionBackground settings={settings.background} media={media.loaded.background} {onContrast} />
+    <MotionBackground settings={background} media={media.loaded.background} {onContrast} />
   {/if}
 
   <!-- Смена слайда — смена ключа: уходящий и входящий живут в одной ячейке
@@ -207,7 +252,31 @@
       style="opacity: {content.kind === 'blackout' ? 1 : 0}; transition: opacity {blackoutMs}ms ease"
     ></div>
   {/if}
+
+  <div bind:this={videoStage} class="absolute inset-0 bg-black" style="visibility: hidden">
+    <PlayerFrame
+      bind:this={playerFrame}
+      plan={receiver.video}
+      visible={content.kind === 'video'}
+      canSound={() => soundAllowed}
+      onshown={onVideoShown}
+      onstatus={(status) => {
+        videoBlocked = status.phase === 'blocked'
+        receiver.reportVideo(status)
+      }}
+    />
+  </div>
 </main>
+
+<!-- Плеера в этот момент на экране нет: просьба стоит на нашем фоне -->
+{#if !videoShown && (soundAsked || (videoBlocked && content.kind === 'video'))}
+  <button
+    class="fixed bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-md border border-white/25 bg-black/60
+           px-4 py-2 text-sm text-white hover:bg-black/80"
+  >
+    Нажмите пробел или щёлкните здесь — включится звук
+  </button>
+{/if}
 
 <!--
   Тихого отказа быть не должно: если развернуть окно автоматически не вышло
@@ -215,7 +284,7 @@
   видит на самом экране, что делать. В полноэкранном режиме подсказки нет.
 -->
 <!-- В нижней трети окно захватывает OBS — подсказка попала бы в трансляцию -->
-{#if !fullscreen && !lowerThird}
+{#if !fullscreen && !lowerThird && !videoShown && !videoBlocked && !soundAsked}
   <button
     onclick={enterFullscreen}
     class="fixed bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-md border border-white/25 bg-white/10

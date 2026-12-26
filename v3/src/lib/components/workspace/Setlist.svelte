@@ -13,6 +13,7 @@
     PanelRightClose,
     PanelRightOpen,
     Palette,
+    SquarePlay,
   } from '@lucide/svelte'
   import { setlist } from '../../show/setlist.svelte'
   import { ui } from '../../ui/notices.svelte'
@@ -21,6 +22,7 @@
   import PaletteSwatch from '../ui/PaletteSwatch.svelte'
   import { countLabel } from '../../utils/format'
   import { downloadText } from '../../utils/download'
+  import { videoLibrary } from '../../video/library.svelte'
   import NoteDialog from './NoteDialog.svelte'
   import { DEFAULT_SONG_LANG, songLangInfo, songLangOf } from '../../songs/languages'
   import type { SetlistEntry } from '../../show/setlist.svelte'
@@ -29,6 +31,7 @@
   function kindLabel(item: SetlistEntry): string {
     if (item.kind === 'bible') return 'Библия'
     if (item.kind === 'note') return 'Заметка'
+    if (item.kind === 'video') return item.mode === 'music' ? 'Музыка с YouTube' : 'Видео с YouTube'
     const lang = songLangOf(item.id)
     return lang === DEFAULT_SONG_LANG ? 'Песня' : `Песня · ${songLangInfo(lang).label}`
   }
@@ -53,7 +56,9 @@
   }
   let { open, onToggle }: Props = $props()
 
-  const icons = { song: Music, bible: BookOpen, note: StickyNote } as const
+  const icons = { song: Music, bible: BookOpen, note: StickyNote, video: SquarePlay } as const
+  const hasMusic = (item: SetlistEntry) =>
+    item.kind === 'song' && videoLibrary.musicOf(item.id, item.title) !== null
   let fileInput = $state<HTMLInputElement>()
   let noteOpen = $state(false)
 
@@ -126,7 +131,7 @@
             <span class="min-w-0">
               <span class="block truncate text-base font-medium">{item.title}</span>
               <span class="flex items-center gap-1.5 text-xs text-faint">
-                {kindLabel(item)}
+                {kindLabel(item)}{hasMusic(item) ? ' · музыка с YouTube' : ''}
                 {#if item.background}
                   <span class="flex items-center gap-1" title="Свой фон пункта: включится с первым GO">
                     ·
@@ -173,7 +178,7 @@
         </div>
       {:else}
         <div class="px-4 py-8 text-center text-xs leading-5 text-faint">
-          Выберите стих, песню или заметку<br />и нажмите «Добавить»
+          Выберите стих, песню, ролик или заметку<br />и нажмите «Добавить»
         </div>
       {/each}
     </div>
