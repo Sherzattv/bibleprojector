@@ -17,7 +17,10 @@ export type PhoneSearchRequest =
 
 export type PhoneSearchResponse =
   | BackendResponse
-  /** Что уже ищется целиком: слова песен и стихи перевода */
+  /**
+   * Искать стало можно больше: собрался каталог, слова песен или стихи
+   * перевода. Запрос, набранный раньше, после этого стоит повторить
+   */
   | { type: 'progress'; songs: boolean; translations: string[]; failed: boolean }
 
 /** Откуда воркер берёт полные базы */
@@ -58,7 +61,9 @@ export function createPhoneBackend(full: FullData, reply: (msg: PhoneSearchRespo
         if (songsFull) return
         const search = await createSongSearchAsync(req.songs)
         // Пока собирали каталог, мог подоспеть полный индекс
-        if (!songsFull) songSearch = search
+        if (songsFull) return
+        songSearch = search
+        progress()
         return
       }
       if (req.type === 'full') {

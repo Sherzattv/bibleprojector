@@ -52,6 +52,8 @@ describe('поиск на телефоне', () => {
     expect((await s.search('великий бог')).songs[0].id).toBe(1)
     expect((await s.search('12')).songs[0].id).toBe(1)
     expect((await s.search('дивная')).songs).toEqual([])
+    // Каталог собрался — набранный раньше запрос пора повторить
+    expect(s.progress()).toEqual([{ type: 'progress', songs: false, translations: [], failed: false }])
   })
 
   it('после загрузки ищет по словам и отдаёт песню с текстом', async () => {

@@ -57,15 +57,21 @@ export function createKV(): KVStore {
  */
 const FETCH_TIMEOUT_MS = 120_000
 
-/** timeoutMs — только ради тестов; приложение использует FETCH_TIMEOUT_MS */
-export function createFetchText(timeoutMs: number = FETCH_TIMEOUT_MS): FetchText {
+/**
+ * timeoutMs — только ради тестов; приложение использует FETCH_TIMEOUT_MS.
+ * priority: 'low' — фоновая загрузка уступает сеть тому, что нажал оператор
+ */
+export function createFetchText(
+  timeoutMs: number = FETCH_TIMEOUT_MS,
+  priority?: RequestPriority,
+): FetchText {
   return async (url) => {
     // AbortSignal.timeout есть не во всех webview — без него просто без таймаута
     const signal =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
         ? AbortSignal.timeout(timeoutMs)
         : undefined
-    const r = await fetch(url, { signal })
+    const r = await fetch(url, priority ? { signal, priority } : { signal })
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`)
     // Отсутствующий путь на Cloudflare отдаётся как 200 + лендинг: HTML нельзя
     // принимать за данные. headers нет у тестовых моков — там проверку пропускаем

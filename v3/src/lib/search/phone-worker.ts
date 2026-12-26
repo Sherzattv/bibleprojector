@@ -9,7 +9,9 @@ import { createPhoneBackend, type PhoneSearchRequest } from './phone-backend'
 const DATA_URL = '/app/data/'
 
 const kv = createKV()
-const fetchText = createFetchText()
+/** На слабой сети 5 МБ едут минуту и дольше — таймаут пульта оборвал бы их */
+const FULL_TIMEOUT_MS = 10 * 60_000
+const fetchText = createFetchText(FULL_TIMEOUT_MS, 'low')
 let manifest: Promise<DataManifest> | null = null
 
 async function file(name: string): Promise<unknown> {
