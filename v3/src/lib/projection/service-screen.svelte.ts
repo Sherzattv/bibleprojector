@@ -19,6 +19,10 @@ import {
   type TextStore,
 } from '../utils/storage'
 import type { ServiceContent } from './content'
+import { countdownLeft, formatCountdown } from './countdown'
+
+// Реэкспорт ради существующих импортов из этого модуля
+export { countdownLeft, formatCountdown }
 
 const KEY = 'bp3-service-screen'
 
@@ -40,19 +44,6 @@ const DEFAULTS = {
 /** Сколько символов текста служебного экрана принимаем — защита от вставки романа */
 const TEXT_MAX = 200
 const ANNOUNCEMENTS_MAX = 20
-
-/** 04:59; остаток округляется вверх — «00:00» только когда время вышло */
-export function formatCountdown(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-}
-
-/** Остаток отсчёта на момент now */
-export function countdownLeft(c: { endsAt: number | null; leftMs: number }, now: number): number {
-  return c.endsAt === null ? Math.max(0, c.leftMs) : Math.max(0, c.endsAt - now)
-}
 
 function cleanText(v: unknown, fallback: string): string {
   return typeof v === 'string' ? v.slice(0, TEXT_MAX) : fallback
@@ -91,7 +82,35 @@ export class ServiceScreenStore {
   private load() {
     this.mode = 'off'
     this.endsAt = null
-    const r = asRecord(readJson(this.store, KEY))
+    this.assign(readJson(this.store, KEY))
+  }
+
+  /** Всё, что нужно другому пульту того же экрана, включая сам режим */
+  snapshot() {
+    return {
+      mode: this.mode,
+      endsAt: this.endsAt,
+      leftMs: this.leftMs,
+      minutes: this.minutes,
+      title: this.title,
+      subtitle: this.subtitle,
+      churchName: this.churchName,
+      announcements: [...this.announcements],
+    }
+  }
+
+  /** Принять заставку от другого пульта; мусор превращается в «выключено» */
+  restore(raw: unknown) {
+    const r = asRecord(raw)
+    this.assign(r)
+    this.mode = r.mode === 'countdown' || r.mode === 'welcome' ? r.mode : 'off'
+    this.endsAt = typeof r.endsAt === 'number' && Number.isFinite(r.endsAt) ? r.endsAt : null
+    if (typeof r.leftMs === 'number' && r.leftMs >= 0) this.leftMs = r.leftMs
+    this.persist()
+  }
+
+  private assign(raw: unknown) {
+    const r = asRecord(raw)
     this.minutes = COUNTDOWN_MINUTES.includes(r.minutes as (typeof COUNTDOWN_MINUTES)[number])
       ? (r.minutes as number)
       : DEFAULTS.minutes

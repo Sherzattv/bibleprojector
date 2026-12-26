@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+// В node-окружении Svelte собирает модули без эффектов, а здесь проверяются они
+import { flushSync } from 'svelte'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { data } from '../../src/lib/data/db.svelte'
+import { serviceScreen } from '../../src/lib/projection/service-screen.svelte'
+import { projSettings } from '../../src/lib/projection/settings.svelte'
+import { currentContent } from '../../src/lib/projector/sync.svelte'
+import { RemoteControl } from '../../src/lib/remote/control.svelte'
+import { CLOSE, newKey, parseCredentials } from '../../src/lib/remote/protocol'
+import { RoomCore, type Peer, type PeerInfo } from '../../src/lib/remote/room-core'
+import { commands } from '../../src/lib/show/commands.svelte'
+import { setlist } from '../../src/lib/show/setlist.svelte'
+import { show } from '../../src/lib/show/show.svelte'
+
+/** Сервер отвечает на 5 с вперёд наших часов */
+const SKEW = 5000
+
+/** Комната и сокеты в памяти: настоящие правила, никакой сети */
+class World {
+  data = new Map<string, unknown>()
+  peers: Array<Peer & { open: boolean; got: Array<{ t: string; [k: string]: any }> }> = []
+  core = new RoomCore(
+    {
+      get: (k) => structuredClone(this.data.get(k)),
+      put: (k, v) => void this.data.set(k, structuredClone(v)),
+      clear: () => this.data.clear(),
+    },
+    () => this.peers.filter((p) => p.open),
+    () => Date.now() + SKEW,
+  )
+  up = true
+  ws: any = null
+
+  attach(protocols: string[], send: (d: string) => void, close: (c: number) => void) {
+    let info: PeerInfo | null = null
+    const peer = {
+      open: true,
+      got: [] as any[],
+      get info() {
+        return info
+      },
+      setInfo: (i: PeerInfo) => void (info = i),
+      send: (d: string) => {
+        peer.got.push(JSON.parse(d))
+        send(d)
+      },
+      close: (c: number) => {
+        if (!peer.open) return
+        peer.open = false
+        close(c)
+      },
+      lastSeen: () => null,
+    }
+    this.peers.push(peer)
+    this.core.connect(peer, parseCredentials(protocols.join(','))!, 'iPhone')
+    return peer
+  }
+
+  /** WebSocket телефона */
+  create = (_url: string, protocols: string[]) => {
+    const ws: any = { readyState: 0, close: () => void (ws.readyState = 3) }
+    this.ws = ws
+    if (!this.up) {
+      queueMicrotask(() => ws.onclose?.({ code: 1006 }))
+      return ws as WebSocket
+    }
+    queueMicrotask(() => {
+      ws.readyState = 1
+      ws.onopen?.()
+      const peer = this.attach(
+        protocols,
+        // Как в жизни: ответ приходит отдельным тактом, а не внутри отправки
+        (d) => queueMicrotask(() => ws.onmessage?.({ data: d })),
+        (code) => queueMicrotask(() => ws.onclose?.({ code })),
+      )
+      ws.peer = peer
+      ws.send = (d: string) => d !== 'p' && this.core.message(peer, d)
+    })
+    return ws as WebSocket
+  }
+
+  /** Обрыв сети у телефона */
+  cut() {
+    this.up = false
+    this.ws.peer.open = false
+    this.core.disconnected(this.ws.peer.info)
+    this.ws.readyState = 3
+    this.ws.onclose?.({ code: 1006 })
+  }
+}
+
+const song = (id: number, title: string) => ({
+  id,
+  title,
+  text: '[Куплет 1]\nраз\n\n[Припев]\nдва\n\n[Куплет 2]\nтри',
+})
+
+let world: World
+let screen: ReturnType<World['attach']>
+let control: RemoteControl
+const ensure = vi.fn(async () => true)
+const screenGot = (t: string) => screen.got.filter((m) => m.t === t).at(-1)
+const settle = async () => {
+  flushSync()
+  await vi.advanceTimersByTimeAsync(200)
+  flushSync()
+}
+
+function makeControl(key = newKey(), code?: string) {
+  const c = new RemoteControl({
+    url: 'ws://x',
+    credentials: code ? { role: 'join', key, code } : { role: 'phone', key },
+    ensure,
+    air: () => ({ content: currentContent(), settings: projSettings.snapshot() }),
+    create: world.create,
+    health: async () => 200,
+  })
+  c.start()
+  return c
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_000)
+  ensure.mockClear()
+  projSettings.reset()
+  serviceScreen.resetStore()
+  setlist.reset()
+  show.restoreAir(null, 0)
+  show.blackout = false
+  data.songs = [song(1, 'Первая'), song(2, 'Вторая')]
+  show.loadNote('старое', 'старое')
+  world = new World()
+  screen = world.attach(['bp1', `s.${newKey()}`], () => {}, () => {})
+  control = makeControl(newKey(), screenGot('room')!.code)
+  await settle()
+})
+afterEach(() => {
+  control.stop()
+  vi.useRealTimers()
+})
+
+describe('пульт в комнате', () => {
+  it('вошёл хозяином и отдал экрану своё состояние', () => {
+    expect(control.phase).toBe('ready')
+    expect(control.owner).toBe(true)
+    expect(screenGot('air')!.air.content).toEqual({ kind: 'empty' })
+  })
+
+  it('слайд доезжает до экрана, показ подтверждён', async () => {
+    commands.openSong(1)
+    commands.go()
+    await settle()
+    expect(screenGot('air')!.air.content).toMatchObject({ kind: 'slide', text: 'раз' })
+    expect(control.delivered).toBe(false)
+    world.core.message(screen, JSON.stringify({ t: 'seen', rev: screenGot('air')!.rev }))
+    await settle()
+    expect(control.delivered).toBe(true)
+  })
+
+  it('отсчёт едет по часам сервера', async () => {
+    serviceScreen.setMinutes(1)
+    serviceScreen.start()
+    serviceScreen.show('countdown')
+    const mine = serviceScreen.endsAt!
+    await settle()
+    expect(screenGot('air')!.air.content.endsAt).toBe(mine + SKEW)
+  })
+
+  it('быстрые изменения сливаются, последнее не теряется', async () => {
+    const before = screen.got.length
+    for (let i = 0; i < 30; i++) {
+      projSettings.setFontScale(1 + i / 100)
+      flushSync()
+    }
+    await settle()
+    expect(screen.got.length - before).toBeLessThanOrEqual(3)
+    expect(screenGot('air')!.air.settings.fontScale).toBeCloseTo(1.29)
+  })
+})
+
+describe('обрыв', () => {
+  it('сделанное без сети уходит на экран после возвращения', async () => {
+    commands.openSong(1)
+    commands.go()
+    await settle()
+    world.cut()
+    commands.go()
+    await settle()
+    expect(control.link).toBe('offline')
+    expect(screenGot('air')!.air.content.text).toBe('раз')
+    world.up = true
+    await vi.advanceTimersByTimeAsync(15_000)
+    await settle()
+    expect(control.link).toBe('online')
+    expect(screenGot('air')!.air.content.text).toBe('два')
+  })
+
+  it('без своих действий принимает то, что сделал другой пульт', async () => {
+    commands.openSong(1)
+    commands.go()
+    await settle()
+    const put = structuredClone(world.data.get('air')) as any
+    world.cut()
+    await settle()
+    // Помощник тем временем показал второй слайд другой песни
+    put.session.open = { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 2, fresh: false }
+    put.session.air = {
+      kind: 'song',
+      source: { kind: 'song', id: 2 },
+      index: 1,
+      slide: { label: 'Припев', text: 'два', reference: 'Вторая · Припев' },
+    }
+    world.core = new RoomCore(
+      { get: (k) => (k === 'air' ? put : world.data.get(k)), put: () => {}, clear: () => {} },
+      () => world.peers.filter((p) => p.open),
+      () => Date.now() + SKEW,
+    )
+    world.up = true
+    const sentBefore = screen.got.length
+    await vi.advanceTimersByTimeAsync(15_000)
+    await settle()
+    expect(show.title).toBe('Вторая')
+    expect(show.liveIdx).toBe(1)
+    expect(show.previewIdx).toBe(2)
+    // Принятое не отправляется обратно эхом
+    expect(screen.got.slice(sentBefore).filter((m) => m.t === 'air')).toEqual([])
+  })
+})
+
+describe('другой пульт того же экрана', () => {
+  const from = (patch: object) => {
+    const air = structuredClone(world.data.get('air')) as any
+    const session = { ...air.session, ...patch }
+    world.ws.onmessage({
+      data: JSON.stringify({ t: 'sync', rev: air.rev + 1, air: air.air, session }),
+    })
+  }
+
+  it('порядок, чёрный экран и открытая песня повторяются здесь', async () => {
+    from({
+      blackout: true,
+      setlist: [{ kind: 'song', id: 2, title: 'Вторая' }, { kind: 'мусор' }],
+      current: 0,
+      open: { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 1, fresh: true },
+    })
+    await settle()
+    expect(show.blackout).toBe(true)
+    expect(setlist.items).toEqual([{ kind: 'song', id: 2, title: 'Вторая' }])
+    expect([show.title, show.previewIdx, show.awaitingFirstGo]).toEqual(['Вторая', 1, true])
+    expect(ensure).toHaveBeenCalledOnce()
+  })
+
+  it('пока грузился чужой элемент, оператор открыл своё — остаётся своё', async () => {
+    let ready!: (ok: boolean) => void
+    ensure.mockImplementationOnce(() => new Promise<boolean>((r) => (ready = r)))
+    from({ open: { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 0, fresh: true } })
+    commands.openSong(1)
+    flushSync()
+    ready(true)
+    await settle()
+    expect(show.title).toBe('Первая')
+  })
+})
+
+describe('отказы', () => {
+  it('старый код: понятная причина и никаких повторов', async () => {
+      control.stop()
+    control = makeControl(newKey(), 'AAAAAAAA')
+    await settle()
+    expect([control.phase, control.refused]).toEqual(['closed', CLOSE.badCode])
+  })
+
+  it('хозяин отключил экран — пульт закрыт, экран ждёт нового кода', async () => {
+    control.disconnect()
+    await settle()
+    expect(control.phase).toBe('closed')
+    expect(screenGot('code')).toMatchObject({ paired: false })
+  })
+})

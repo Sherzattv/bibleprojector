@@ -122,6 +122,11 @@ export class RoomCore {
       this.saveRoom()
     }
     if (!this.room) return peer.close(CLOSE.noRoom, 'no room')
+    // Свежий код с экрана важнее старого знакомства: человек у экрана забирает
+    // управление, даже если это телефон, который уже был помощником
+    if (who.role === 'join' && who.code === this.room.code) {
+      return this.join(peer, who.key, who.code, name)
+    }
     const known = this.room.phones.find((p) => p.key === who.key)
     // Телефон повторяет вход с кодом, если ответ на первый потерялся в сети:
     // он уже записан под своим ключом, второй раз код не нужен

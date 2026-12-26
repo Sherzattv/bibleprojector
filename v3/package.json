@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run data && npm run build && playwright test",
-    "build:app": "vite build --base /app/ --outDir ../dist/app --emptyOutDir"
+    "build:app": "vite build --base /app/ --outDir ../dist/app --emptyOutDir",
+    "build:remote": "node scripts/build-remote.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { DisplayReceiver } from '../../projector/link.svelte'
+  import { untrack } from 'svelte'
+  import { DisplayReceiver, type Channel } from '../../projector/link.svelte'
   import { bcChannel } from '../../projector/service.svelte'
   import { presentationReceiverChannel } from '../../projector/presentation'
   import { DisplayMedia, MEDIA_RETRY_MS } from '../../projector/display-media.svelte'
@@ -21,11 +22,18 @@
   import WelcomeScreen from './WelcomeScreen.svelte'
   import LowerThirdScreen from './LowerThirdScreen.svelte'
 
+  interface Props {
+    /** Свой канал: экран, которым управляет телефон (src/tv) */
+    channel?: Channel
+  }
+  let { channel }: Props = $props()
+
   // Экран, который вывел сам браузер (Presentation API), живёт в изолированном
   // профиле: BroadcastChannel туда не добивает, сообщения ходят через
   // PresentationConnection. Обычный попап работает по-старому.
-  const presentation = presentationReceiverChannel()
-  const receiver = new DisplayReceiver(presentation ?? bcChannel())
+  const own = untrack(() => channel)
+  const presentation = own ? null : presentationReceiverChannel()
+  const receiver = new DisplayReceiver(own ?? presentation ?? bcChannel())
   const isPresentation = presentation !== null
   if (presentation) {
     // Такой экран уже занимает весь монитор — докладываем это пульту
@@ -215,7 +223,8 @@
   видит на самом экране, что делать. В полноэкранном режиме подсказки нет.
 -->
 <!-- В нижней трети окно захватывает OBS — подсказка попала бы в трансляцию -->
-{#if !fullscreen && !lowerThird}
+<!-- У экрана под телефон (свой канал) такая кнопка своя -->
+{#if !fullscreen && !lowerThird && !own}
   <button
     onclick={enterFullscreen}
     class="fixed bottom-6 left-1/2 z-10 -translate-x-1/2 rounded-md border border-white/25 bg-white/10

@@ -273,6 +273,18 @@ describe('у экрана', () => {
     expect(next.last('hi')).toMatchObject({ owner: true, air: slide('Стих') })
   })
 
+  it('помощник сканирует код с экрана — становится хозяином, код исчезает', () => {
+    const { s, phone } = paired()
+    say(phone, { t: 'invite' })
+    const invite = phone.last('invite') as unknown as { code: string }
+    const key = newKey()
+    connect({ role: 'join', key, code: invite.code })
+    say(s, { t: 'code', on: true })
+    const again = connect({ role: 'join', key, code: codeOf(s) })
+    expect(again.last('hi')).toMatchObject({ owner: true, phones: [{ owner: true }] })
+    expect(codeOf(s)).toBeNull()
+  })
+
   it('передумал — код больше не действует', () => {
     const { s, phone } = paired()
     say(s, { t: 'code', on: true })
