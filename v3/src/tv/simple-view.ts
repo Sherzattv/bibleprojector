@@ -96,13 +96,38 @@ export class SimpleView {
     this.stage.appendChild(next)
     this.fill(next, content, settings, lower)
 
-    const ms = settings.transition === 'cut' ? 0 : settings.transitionMs
-    for (const node of [next, old]) if (node) node.style.transition = `opacity ${ms}ms ease`
-    // Чтение размера заставляет браузер применить opacity: 0 до перехода
+    // Те же переходы, что на полном экране; «из размытия» здесь — плавная смена:
+    // размытие считает процессор, и слабому телевизору оно не по силам
+    const kind = settings.transition
+    const ms = kind === 'cut' ? 0 : settings.transitionMs
+    const shift = this.width() / 100
+    const rows: HTMLElement[] = []
+    if (kind === 'lines') {
+      const found = next.querySelectorAll('.sv-row, .sv-ref')
+      for (let i = 0; i < found.length; i++) rows.push(found[i] as HTMLElement)
+    }
+    const finals = rows.map((r) => r.style.opacity || '1')
+    for (const row of rows) {
+      row.style.opacity = '0'
+      row.style.transform = `translateY(${shift * 0.8}px)`
+    }
+    if (kind === 'rise') next.style.transform = `translateY(${shift * 1.6}px)`
+    // Чтение размера заставляет браузер применить начало перехода
     void next.offsetWidth
+    const ease = `${ms}ms cubic-bezier(.22,.61,.36,1)`
+    next.style.transition = rows.length ? '' : `opacity ${ease}, transform ${ease}`
     next.style.opacity = '1'
+    next.style.transform = 'none'
+    rows.forEach((row, i) => {
+      const delay = Math.round(i * Math.min(140, ms / 5))
+      row.style.transition = `opacity ${ease} ${delay}ms, transform ${ease} ${delay}ms`
+      row.style.opacity = finals[i]
+      row.style.transform = 'none'
+    })
     if (old) {
+      old.style.transition = `opacity ${ms * 0.6}ms ease, transform ${ms * 0.6}ms ease`
       old.style.opacity = '0'
+      if (kind === 'rise') old.style.transform = `translateY(${-shift * 0.8}px)`
       setTimeout(() => {
         if (old.parentNode) old.parentNode.removeChild(old)
       }, ms + 50)

@@ -2,7 +2,7 @@
   import { ChevronDown, ChevronUp, Trash2 } from '@lucide/svelte'
   import { setlist, type SetlistEntry } from '../../lib/show/setlist.svelte'
   import { show } from '../../lib/show/show.svelte'
-  import type { PhoneActions } from '../actions.svelte'
+  import { itemSource, type PhoneActions } from '../actions.svelte'
   import ResultRow from './ResultRow.svelte'
 
   /** Порядок служения: пройти по пунктам, собрать, переставить */
@@ -68,6 +68,7 @@
             title={item.title}
             note={KIND[item.kind]}
             current={i === setlist.currentIdx}
+            ontouch={() => void actions.prefetch(itemSource(item))}
             onopen={() => void actions.openItem(i)}
             onlive={() => void actions.openItem(i, true)}
           />

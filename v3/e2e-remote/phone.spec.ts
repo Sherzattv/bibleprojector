@@ -39,6 +39,13 @@ test('код с экрана → пульт → стих и песня на эк
   await searchAndShow(page, 'солнце дарит вечный рассвет', /^Показать: 1000 рук/)
   await searchAndShow(page, 'возлюбил бог мир', /^Показать: От Иоанна 3:16/)
   await expect(main).toContainText('Ибо так возлюбил Бог мир')
+
+  // Тексты теперь в телефоне: новой книге и песне сеть не нужна
+  await page.route('**/app/data/**', (route) => route.abort())
+  await searchAndShow(page, 'пс 22 1', /^Показать: Псал/)
+  await expect(main).toContainText('Пастырь мой; я ни в чем не буду нуждаться')
+  await searchAndShow(page, '3591', /^Показать: Ах ночь/)
+  await expect(main).toContainText('Куплет 1')
 })
 
 test('песня: дальше, припев и возврат к нужному куплету', async ({ browser }) => {

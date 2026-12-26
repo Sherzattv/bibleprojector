@@ -70,6 +70,20 @@ describe('поиск на телефоне', () => {
     expect((await s.search('дивная звезда')).songs).toHaveLength(1)
   })
 
+  it('отдаёт тексты из загруженных баз без сети, а чего нет — честно null', async () => {
+    const s = setup()
+    const local = async (req: Parameters<typeof s.backend.handle>[0]) => {
+      await s.backend.handle(req)
+      return s.got.at(-1)
+    }
+    expect(await local({ type: 'song', ask: 1, id: 2 })).toEqual({ type: 'local', ask: 1, value: null })
+    await s.backend.handle({ type: 'full', translation: 'RST' })
+    await vi.waitFor(() => expect(s.progress().at(-1)).toMatchObject({ translations: ['RST'] }))
+    expect(await local({ type: 'song', ask: 2, id: 2 })).toMatchObject({ ask: 2, value: { text: 'дивная звезда' } })
+    expect(await local({ type: 'book', ask: 3, translation: 'RST', bookId: 43 })).toMatchObject({ value: { BookId: 43 } })
+    expect(await local({ type: 'book', ask: 4, translation: 'KTB', bookId: 43 })).toMatchObject({ value: null })
+  })
+
   it('песни не загрузились — стихи всё равно ищутся, а повтор пробует снова', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const load = vi.fn<FullData['songs']>().mockRejectedValueOnce(new Error('сеть')).mockResolvedValue(fullSongs)

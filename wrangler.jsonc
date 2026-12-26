@@ -8,12 +8,15 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-07-25",
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LOBBY", "class_name": "Lobby" }
+    ]
   },
   // new_sqlite_classes, а не new_classes: на бесплатном плане Durable Objects
   // работают только с SQLite-хранилищем. Записи отсюда не удаляют и не
   // меняют, только добавляют новые: Cloudflare помнит, какие уже применены.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }],
   "build": {
     // Работает при локальном `npm run deploy`. В Cloudflare Workers Builds
     // команда `npm run build` также должна быть задана в настройках Build.

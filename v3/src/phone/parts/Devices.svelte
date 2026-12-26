@@ -3,6 +3,7 @@
   import { pairingUrl } from '../../lib/remote/protocol'
   import type { RemoteControl } from '../../lib/remote/control.svelte'
   import { ui } from '../../lib/ui/notices.svelte'
+  import ShortCode from '../../lib/components/remote/ShortCode.svelte'
   import Qr from '../../lib/components/remote/Qr.svelte'
 
   /** Кто подключён к экрану, код для помощника и отключение */
@@ -41,9 +42,13 @@
       return control.screen.online ? 'Вы управляете вместе с компьютером.' : 'Компьютер не на связи.'
     }
     if (!control.screen.online) return 'Экран не на связи. Проверьте, что на нём открыта страница bibleprojector.kz/tv.'
-    return control.screen.mode === 'simple'
-      ? 'Экран на связи, простой режим: фон неподвижный, всё остальное как обычно.'
-      : 'Экран на связи.'
+    if (control.screen.mode !== 'simple') return 'Экран на связи.'
+    if (control.screen.why === 'old') {
+      return 'Экран на связи. Живые фоны его браузер не умеет, поэтому фон неподвижный.'
+    }
+    return control.screen.why === 'slow'
+      ? 'Экран на связи. Живой фон он не тянет, поэтому фон неподвижный. Попробовать снова можно в «Вид».'
+      : 'Экран на связи, фон пока неподвижный.'
   })
   const wide = 'min-h-13 w-full rounded-md border border-stroke-2 bg-active px-4 text-lg font-medium'
 </script>
@@ -52,6 +57,7 @@
 
 {#if url}
   <div class="mx-auto w-full max-w-64"><Qr text={url} /></div>
+  {#if control.invite?.short}<ShortCode short={control.invite.short} />{/if}
   <p class="text-center text-sm text-muted">Помощник наводит камеру на этот код. Он сработает один раз, в течение 10 минут.</p>
   <button class={wide} onclick={share}>Отправить ссылкой</button>
 {:else}

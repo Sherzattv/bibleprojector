@@ -174,10 +174,32 @@ async function checkRoom() {
   for (const c of [screen, phone, stranger]) c.ws.close();
 }
 
+/** Шесть цифр с экрана: ведут туда же, куда QR, а перебор упирается в предел */
+async function checkShort() {
+  const room = id(16);
+  const screen = joinRoom(room, `s.${id(16)}`);
+  const { code } = await screen.next('room');
+  const { short } = await screen.next('short');
+  check('короткий код: экран получает шесть цифр', /^\d{6}$/.test(short), `код "${short}"`);
+
+  const ask = (body, headers = {}) =>
+    fetch(`${BASE}/api/code`, { method: 'POST', body, headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  const right = await ask(short);
+  const found = await right.json();
+  check('короткий код: ведёт в ту же комнату', found.room === room && found.code === code, JSON.stringify(found));
+  check('короткий код: чужому сайту отказ', (await ask(short, { origin: 'https://example.com' })).status === 403, 'ответили');
+
+  const wrong = String((Number(short) + 1) % 1_000_000).padStart(6, '0');
+  const statuses = [];
+  for (let i = 0; i < 9; i++) statuses.push((await ask(wrong)).status);
+  check('короткий код: перебор упирается в предел', statuses.join() === `${'404,'.repeat(8)}423`, statuses.join());
+  screen.ws.close();
+}
+
 async function main() {
   let server;
   try {
-    server = await startDevServer({ port: PORT, name: 'smoke' });
+    server = await startDevServer({ port: PORT, name: 'smoke', fresh: true });
   } catch (err) {
     console.error(`Не удалось поднять wrangler dev: ${err.message}`);
     process.exit(1);
@@ -298,6 +320,11 @@ async function main() {
     await checkRoom();
   } catch (err) {
     fail('комната', err.message);
+  }
+  try {
+    await checkShort();
+  } catch (err) {
+    fail('короткий код', err.message);
   }
 
   // 12. Пульт на телефоне не попадает под Service Worker приложения: тот

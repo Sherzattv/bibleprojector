@@ -13,6 +13,17 @@ export interface Pairing {
   borrowed: boolean
 }
 
+/**
+ * Запуск из Telegram: ссылка t.me/<бот>/<приложение>?startapp=<комната><код>
+ * открывает эту же страницу, а строка приезжает параметром. Когда бот
+ * появится, менять здесь будет нечего.
+ */
+export function telegramStart(search: string, hash: string): string {
+  const from = (text: string) =>
+    new URLSearchParams(text.replace(/^[?#]/, '')).get('tgWebAppStartParam')
+  return from(search) ?? from(hash) ?? ''
+}
+
 export function readPairing(hash: string, store: TextStore = createBrowserStore()): Pairing | null {
   const saved = asRecord(readJson(store, KEY))
   const known =

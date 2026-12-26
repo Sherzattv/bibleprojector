@@ -2,7 +2,12 @@
   import { BACKGROUNDS, PALETTES } from '../../lib/backgrounds/catalog'
   import { DIM_MAX } from '../../lib/backgrounds/settings'
   import { TRANSLATIONS, data } from '../../lib/data/db.svelte'
-  import type { TransitionKind } from '../../lib/projection/content'
+  import {
+    TRANSITION_MS_MAX,
+    TRANSITION_MS_MIN,
+    type TransitionKind,
+  } from '../../lib/projection/content'
+  import type { ScreenInfo } from '../../lib/remote/protocol'
   import { projSettings } from '../../lib/projection/settings.svelte'
   import type { PhoneActions } from '../actions.svelte'
   import Segments from './Segments.svelte'
@@ -10,10 +15,11 @@
   /** Основные настройки вида: размер, фон, шрифт, второй перевод */
   interface Props {
     actions: PhoneActions
-    /** Экран в простом режиме: фон на нём неподвижный */
-    simple: boolean
+    screen: ScreenInfo
+    /** Попробовать живые фоны на экране, который их раньше не потянул */
+    onfull: () => void
   }
-  let { actions, simple }: Props = $props()
+  let { actions, screen, onfull }: Props = $props()
 
   // Свой файл живёт в компьютере — с телефона его не выбрать
   const backgrounds = BACKGROUNDS.filter((b) => b.kind !== 'media')
@@ -38,8 +44,10 @@
   ] as const
   const TRANSITIONS: Array<{ value: TransitionKind; label: string }> = [
     { value: 'fade', label: 'Плавно' },
-    { value: 'cut', label: 'Резко' },
+    { value: 'blur', label: 'Из размытия' },
+    { value: 'lines', label: 'По строкам' },
     { value: 'rise', label: 'Подъём' },
+    { value: 'cut', label: 'Резко' },
   ]
   const second = $derived([
     { value: '', label: 'Нет' },
@@ -58,7 +66,19 @@
 </div>
 
 <div>
-  <div class={label}>Фон{simple ? '. На этом экране он неподвижный' : ''}</div>
+  <div class={label}>Фон</div>
+  {#if screen.mode === 'simple'}
+    <div class="mb-2 rounded-md border border-stroke-2 bg-panel p-3 text-sm">
+      {screen.why === 'old'
+        ? 'Браузер этого экрана не умеет живые фоны, поэтому фон на нём неподвижный. Цвета те же.'
+        : screen.why === 'slow'
+          ? 'Экран не тянет живой фон, поэтому фон на нём неподвижный. Цвета те же.'
+          : 'Пока фон на экране неподвижный: живой ещё загружается или выключен.'}
+      {#if screen.why !== 'old'}
+        <button class="mt-2 block h-11 w-full rounded border border-stroke-2 bg-active text-base" onclick={onfull}>Попробовать живой фон</button>
+      {/if}
+    </div>
+  {/if}
   <div class="scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
     {#each backgrounds as b (b.id)}
       <button
@@ -122,5 +142,30 @@
 </div>
 <div>
   <div class={label}>Смена слайдов</div>
-  <Segments label="Смена слайдов" options={TRANSITIONS} value={projSettings.transition} onchange={(transition) => projSettings.setText({ transition })} />
+  <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Смена слайдов">
+    {#each TRANSITIONS as t (t.value)}
+      <button
+        class="h-11 rounded border px-1 text-sm {t.value === projSettings.transition
+          ? 'border-accent bg-active text-ink'
+          : 'border-stroke-2 bg-panel text-muted'}"
+        aria-pressed={t.value === projSettings.transition}
+        onclick={() => projSettings.setText({ transition: t.value })}>{t.label}</button
+      >
+    {/each}
+  </div>
+  {#if projSettings.transition !== 'cut'}
+    <label class="mt-3 flex items-center gap-3 text-sm text-muted">
+      Длительность
+      <input
+        type="range"
+        min={TRANSITION_MS_MIN}
+        max={TRANSITION_MS_MAX}
+        step="50"
+        value={projSettings.transitionMs}
+        oninput={(e) => projSettings.setText({ transitionMs: Number(e.currentTarget.value) })}
+        class="h-11 min-w-0 flex-1 accent-accent"
+      />
+      <span class="w-12 text-right tabular-nums">{(projSettings.transitionMs / 1000).toFixed(2)} с</span>
+    </label>
+  {/if}
 </div>

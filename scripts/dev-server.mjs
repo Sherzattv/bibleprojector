@@ -3,12 +3,13 @@
  * (smoke-serve.mjs), браузерных тестов телефона (v3/e2e-remote) и ручной
  * проверки. Аккаунт Cloudflare не нужен: всё работает локально.
  *
- * Запуск руками: `node scripts/dev-server.mjs [порт] [--lan]`. С --lan сервер
- * виден в локальной сети: экран открывают на компьютере, пульт — на телефоне.
+ * Запуск руками: `node scripts/dev-server.mjs [порт] [--lan] [--fresh]`. С --lan
+ * сервер виден в локальной сети: экран открывают на компьютере, пульт — на
+ * телефоне. С --fresh забывает комнаты прошлых запусков.
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
@@ -118,12 +119,19 @@ async function waitForServer(child, base, port) {
   throw new Error(`порт ${port} не ответил за ${READY_TIMEOUT_MS / 1000} с`);
 }
 
-/** Поднять сервер и дождаться, пока он отвечает. name — имя временного конфига */
-export async function startDevServer({ port, name, ip = '127.0.0.1', onLog = () => {} }) {
+/**
+ * Поднять сервер и дождаться, пока он отвечает. name — имя временного конфига;
+ * fresh — начать с пустого хранилища: счётчик неверных кодов от прошлого
+ * прогона иначе запрёт и этот.
+ */
+export async function startDevServer({ port, name, ip = '127.0.0.1', fresh = false, onLog = () => {} }) {
   if (!existsSync(join(ROOT, 'dist', 'index.html'))) {
     throw new Error('dist/index.html не найден — сначала выполните `npm run build`.');
   }
   const { dest: configPath, assets } = writeDevConfig(name);
+  // Комнаты в своей папке: прогоны не видят чужих комнат
+  const state = join(ROOT, '.wrangler', `${name}-state`);
+  if (fresh) rmSync(state, { recursive: true, force: true });
   const child = spawn(
     'npx',
     [
@@ -138,9 +146,8 @@ export async function startDevServer({ port, name, ip = '127.0.0.1', onLog = () 
       // Свой порт отладчика: иначе два сервера рядом дерутся за 9229
       '--inspector-port',
       String(port + 1000),
-      // Комнаты в своей папке: прогоны не видят чужих комнат
       '--persist-to',
-      join(ROOT, '.wrangler', `${name}-state`),
+      state,
       // Никаких обращений к аккаунту Cloudflare: тест должен идти на форке и без секретов.
       '--local',
       '--show-interactive-dev-session=false',
@@ -197,6 +204,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     port,
     name: `dev-${port}`,
     ip: lan ? '0.0.0.0' : '127.0.0.1',
+    fresh: process.argv.includes('--fresh'),
     onLog: (text) => process.stdout.write(text),
   }).then(
     ({ base }) => console.log(`\nЭкран: ${base}/tv\n`),

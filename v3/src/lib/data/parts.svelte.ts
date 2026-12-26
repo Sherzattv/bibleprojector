@@ -36,11 +36,19 @@ export function catalogSong([id, title, songNumber, alternateTitle]: CatalogRow)
   }
 }
 
+/** Тексты, которые уже есть в телефоне целиком: null — этой базы ещё нет */
+export interface LocalTexts {
+  song(id: number): Promise<SongRow | null>
+  book(translation: string, bookId: number): Promise<BookRow | null>
+}
+
 const RETRY_MS = [600, 1500, 4000]
 
 export class PartsStore {
   index = $state.raw<PartsIndex | null>(null)
   /** Каталог каждого языка: место песни в нём даёт номер её части */
+  /** Полные базы в воркере поиска: спрашиваем их раньше, чем сеть */
+  local: LocalTexts | null = null
   private place = new Map<number, number>()
   private inFlight = new Map<string, Promise<unknown>>()
 
@@ -125,7 +133,9 @@ export class PartsStore {
       if (this.data.bibles[translation]?.Books.some((b) => b.BookId === id)) return true
       const info = this.info(translation, code)
       if (!info) return false
-      this.data.putBook(translation, (await this.load(`parts/${info.file}`)) as BookRow)
+      const book =
+        (await this.local?.book(translation, id!)) ?? (await this.load(`parts/${info.file}`))
+      this.data.putBook(translation, book as BookRow)
       return true
     } catch (e) {
       console.error(`Книга ${translation} ${code} не загрузилась`, e)
@@ -139,6 +149,11 @@ export class PartsStore {
     const lang = songLangOf(id)
     try {
       await this.loadCatalog(lang)
+      const row = await this.local?.song(id)
+      if (row) {
+        this.data.putSongs([row])
+        return true
+      }
       const place = this.place.get(id)
       if (place === undefined) return false
       const { perPart, parts } = this.index!.songs[lang]

@@ -1,7 +1,8 @@
 /** Поиск на телефоне: клиент воркера и состояние фоновой загрузки баз */
 import { SearchClient, type SearchTransport } from '../lib/search/client.svelte'
 import type { PhoneSearchRequest, PhoneSearchResponse } from '../lib/search/phone-backend'
-import type { SongRow } from '../lib/data/db.svelte'
+import type { BookRow, SongRow } from '../lib/data/db.svelte'
+import type { LocalTexts } from '../lib/data/parts.svelte'
 import SearchWorker from '../lib/search/phone-worker?worker'
 
 interface NetworkInformation {
@@ -15,7 +16,10 @@ function onBudget(): boolean {
   return Boolean(net?.saveData) || /2g/.test(net?.effectiveType ?? '')
 }
 
-export class PhoneSearch {
+/** Дольше этого ответа воркера не ждём: сеть может оказаться быстрее */
+const LOCAL_MS = 400
+
+export class PhoneSearch implements LocalTexts {
   client: SearchClient
   /** Ищутся слова песен всех языков */
   songsReady = $state(false)
@@ -39,9 +43,37 @@ export class PhoneSearch {
         this.failed = e.data.failed
         // Последний запрос искался по неполной базе — повторить
         this.refresh()
+      } else if (e.data.type === 'local') {
+        this.asked.get(e.data.ask)?.(e.data.value)
+        this.asked.delete(e.data.ask)
       } else transport.onmessage?.(e.data)
     }
-    this.client = new SearchClient(transport, { debounceMs: 90 })
+    // Без паузы: воркер отвечает за миллисекунды, а оператор ждёт выдачу сразу
+    this.client = new SearchClient(transport, { debounceMs: 0 })
+  }
+
+  // ── Тексты из полных баз, без сети ──
+  private asks = 0
+  private asked = new Map<number, (value: SongRow | BookRow | null) => void>()
+  private ask<T extends SongRow | BookRow>(msg: PhoneSearchRequest & { ask: number }): Promise<T | null> {
+    return new Promise((resolve) => {
+      this.asked.set(msg.ask, resolve as (value: SongRow | BookRow | null) => void)
+      this.send(msg)
+      // Занят или телефон отобрал у него память — берём текст по сети
+      setTimeout(() => {
+        this.asked.delete(msg.ask)
+        resolve(null)
+      }, LOCAL_MS)
+    })
+  }
+  // Пока базы нет, воркер занят её разбором и ответил бы не сразу — не спрашиваем
+  async song(id: number): Promise<SongRow | null> {
+    return this.songsReady ? this.ask<SongRow>({ type: 'song', ask: ++this.asks, id }) : null
+  }
+  async book(translation: string, bookId: number): Promise<BookRow | null> {
+    return this.versesReady.includes(translation)
+      ? this.ask<BookRow>({ type: 'book', ask: ++this.asks, translation, bookId })
+      : null
   }
 
   private last: Parameters<SearchClient['search']> | null = null

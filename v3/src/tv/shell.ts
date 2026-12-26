@@ -9,6 +9,7 @@
  */
 import './polyfills'
 import { encode } from 'uqr'
+import { isAnimated } from '../lib/backgrounds/settings'
 import { normalizeProjectionSettings, type ProjectionContent } from '../lib/projection/content'
 import type { Channel } from '../lib/projector/link.svelte'
 import { clockOffset, shiftClock } from '../lib/remote/clock'
@@ -21,9 +22,10 @@ import {
   pairingUrl,
   roomSocketUrl,
   type Air,
+  type SimpleReason,
 } from '../lib/remote/protocol'
 import { RoomSocket, type Trouble } from '../lib/remote/socket'
-import { chooseMode } from './capability'
+import { canRunFull, chooseMode, isTv } from './capability'
 import { SimpleView } from './simple-view'
 
 /** Имена файлов полного экрана подставляет сборка (scripts/build-remote.mjs) */
@@ -31,6 +33,11 @@ declare const __FULL_JS__: string
 declare const __FULL_CSS__: string
 
 const IDENTITY_KEY = 'bp-tv'
+/** До какого времени не пробовать полный вид: в прошлый раз экран не потянул */
+const SLOW_KEY = 'bp-tv-slow'
+const SLOW_MS = 7 * 24 * 3600_000
+/** Цифры под QR продлеваем с запасом до конца их срока */
+const SHORT_RENEW_MS = 60_000
 /** Сколько видно «Телефон подключён» */
 const LINKED_MS = 4000
 /** Панель кнопок сама прячется: зал не должен её рассматривать */
@@ -38,6 +45,7 @@ const BAR_MS = 5000
 /** Код для другого телефона показываем поверх слайда не дольше этого */
 const TAKEOVER_MS = 120_000
 const FULL_LOAD_MS = 20_000
+const RETRY_FULL_MS = 30_000
 
 const byId = (id: string) => document.getElementById(id) as HTMLElement
 const panel = byId('panel')
@@ -80,6 +88,8 @@ let me: Identity
 /** Полный экран, если он открылся; до этого слайды рисует простой */
 let full: Channel | null = null
 let simple: SimpleView | null = new SimpleView(view)
+/** Почему вид упрощённый — пульт говорит об этом оператору */
+let why: SimpleReason | undefined
 
 const EMPTY: ProjectionContent = { kind: 'empty' }
 
@@ -107,6 +117,7 @@ type PanelState = 'none' | 'text' | 'code' | 'takeover'
 let state: PanelState = 'text'
 let linkedTimer: ReturnType<typeof setTimeout> | undefined
 let takeoverTimer: ReturnType<typeof setTimeout> | undefined
+let shortTimer: ReturnType<typeof setTimeout> | undefined
 
 function setPanel(next: PanelState, title = '', text = ''): void {
   state = next
@@ -118,8 +129,15 @@ function setPanel(next: PanelState, title = '', text = ''): void {
   syncFullscreen()
 }
 
+/** Код, который сейчас на экране, и ссылка с ним же */
+let shownCode = ''
+let link = ''
+
 function drawCode(code: string): void {
   const url = pairingUrl(location.origin, me.room, code)
+  if (code !== shownCode) byId('short').textContent = ''
+  shownCode = code
+  link = url
   const qr = encode(url, { ecc: 'M', border: 0 })
   let path = ''
   for (let y = 0; y < qr.size; y++) {
@@ -132,7 +150,22 @@ function drawCode(code: string): void {
   byId('qr').setAttribute('data-url', url)
 }
 
+/** Цифры для тех, у кого камера не читает код: bibleprojector.kz/p */
+function showShort(code: string, short: string, until: number): void {
+  if (code !== shownCode) return
+  byId('short').textContent = `${short.slice(0, 3)}\u00a0${short.slice(3)}`
+  byId('manual').style.display = ''
+  clearTimeout(shortTimer)
+  shortTimer = setTimeout(
+    () => socket.send({ t: 'short' }),
+    Math.max(SHORT_RENEW_MS, until - offset - Date.now() - SHORT_RENEW_MS),
+  )
+}
+
 function clearCode(): void {
+  clearTimeout(shortTimer)
+  shownCode = link = ''
+  byId('manual').style.display = 'none'
   byId('qr').innerHTML = ''
   byId('qr').removeAttribute('data-url')
 }
@@ -194,10 +227,12 @@ function connect(fresh: boolean): void {
     onMessage(m) {
       if (m.t === 'room') {
         offset = clockOffset(m.now)
-        socket.send({ t: 'mode', mode: full ? 'full' : 'simple' })
+        sendMode()
         accept(m)
         showCode((m.code as string) || null, m.paired === true)
       } else if (m.t === 'air') accept(m)
+      else if (m.t === 'short') showShort(m.code as string, m.short as string, Number(m.until))
+      else if (m.t === 'full') retryFull()
       else if (m.t === 'code') {
         showCode((m.code as string) || null, m.paired === true, m.name as string | undefined)
       }
@@ -309,6 +344,17 @@ function listen(): void {
   byId('expand').onclick = enterFullscreen
   byId('bar-expand').onclick = enterFullscreen
   byId('cancel').onclick = cancelTakeover
+  const copy = byId('copy')
+  // Ссылку отправляют себе или помощнику в любой мессенджер
+  if (navigator.clipboard && !isTv(navigator.userAgent)) {
+    copy.onclick = () => {
+      navigator.clipboard.writeText(link).then(
+        () => (copy.textContent = 'Ссылка скопирована'),
+        () => (copy.textContent = 'Не вышло скопировать'),
+      )
+      setTimeout(() => (copy.textContent = 'Скопировать ссылку'), 3000)
+    }
+  } else copy.parentNode!.removeChild(copy)
   byId('bar-phone').onclick = () => {
     hideBar()
     socket.send({ t: 'code', on: true })
@@ -330,83 +376,136 @@ function keepAwake(): void {
 interface FullScreen {
   mount(target: HTMLElement, channel: Channel): () => void
 }
+const fullApi = () => (window as unknown as { bpFullScreen?: FullScreen }).bpFullScreen
+let loading = false
 
-function loadFull(): void {
+function sendMode(): void {
+  socket.send(full ? { t: 'mode', mode: 'full' } : { t: 'mode', mode: 'simple', why })
+}
+
+function remember(slow: boolean): void {
+  try {
+    if (slow) localStorage.setItem(SLOW_KEY, String(Date.now() + SLOW_MS))
+    else localStorage.removeItem(SLOW_KEY)
+  } catch {
+    // Память закрыта — в следующий раз попробуем полный вид снова
+  }
+}
+function wasSlow(): boolean {
+  try {
+    return Number(localStorage.getItem(SLOW_KEY)) > Date.now()
+  } catch {
+    return false
+  }
+}
+
+function openFull(): void {
+  if (full || loading) return
+  if (fullApi()) return mountFull()
+  loading = true
   const css = document.createElement('link')
   css.rel = 'stylesheet'
   css.href = __FULL_CSS__
   const script = document.createElement('script')
   script.type = 'module'
   script.src = __FULL_JS__
-  let ready = false
-  const timer = setTimeout(() => {
-    ready = true
-  }, FULL_LOAD_MS)
-
-  const start = () => {
-    const api = (window as unknown as { bpFullScreen?: FullScreen }).bpFullScreen
-    if (ready || !api || !css.sheet) return
-    ready = true
+  const timer = setTimeout(() => finish(), FULL_LOAD_MS)
+  const finish = () => {
     clearTimeout(timer)
-    const channel: Channel = {
-      onmessage: null,
-      post(msg) {
-        // Экран поздоровался — отдаём, что сейчас в эфире
-        if ((msg as { type?: string }).type === 'hello') setTimeout(render, 0)
-      },
-    }
-    try {
-      const target = byId('full')
-      target.style.display = 'block'
-      const unmount = api.mount(target, channel)
-      full = channel
-      simple?.destroy()
-      simple = null
-      socket.send({ t: 'mode', mode: 'full' })
-      watchSpeed(() => {
-        unmount()
-        target.style.display = 'none'
-        full = null
-        simple = new SimpleView(view)
-        socket.send({ t: 'mode', mode: 'simple' })
-        render()
-      })
-    } catch {
-      byId('full').style.display = 'none'
-      full = null
+    if (!loading) return
+    loading = false
+    if (fullApi() && css.sheet) mountFull()
+    else {
+      // Файлы не доехали: сеть плохая, а не экран слабый. Слайды уже идут на
+      // простом экране, полный попробуем позже
+      setTimeout(openFull, RETRY_FULL_MS)
     }
   }
-  css.onload = start
-  script.onload = start
+  const step = () => {
+    if (fullApi() && css.sheet) finish()
+  }
+  css.onload = step
+  script.onload = step
+  script.onerror = finish
+  css.onerror = finish
   document.head.appendChild(css)
   document.head.appendChild(script)
 }
 
+function mountFull(): void {
+  const channel: Channel = {
+    onmessage: null,
+    post(msg) {
+      // Экран поздоровался — отдаём, что сейчас в эфире
+      if ((msg as { type?: string }).type === 'hello') setTimeout(render, 0)
+    },
+  }
+  const target = byId('full')
+  try {
+    target.style.display = 'block'
+    const unmount = fullApi()!.mount(target, channel)
+    full = channel
+    why = undefined
+    simple?.destroy()
+    simple = null
+    sendMode()
+    // Полный вид выбрали сами — не спорим, даже если медленно
+    if (location.hash === '#full') return
+    watchSpeed(() => {
+      unmount()
+      target.style.display = 'none'
+      full = null
+      simple = new SimpleView(view)
+      why = 'slow'
+      remember(true)
+      sendMode()
+      render()
+    })
+  } catch {
+    target.style.display = 'none'
+    full = null
+  }
+}
+
+/** Оператор просит попробовать ещё раз: другой фон или другой день */
+function retryFull(): void {
+  if (full || !canRunFull(supports)) return sendMode()
+  remember(false)
+  openFull()
+}
+
 /**
- * Живой фон слабому компьютеру не по силам — видно по частоте кадров. Тогда
- * возвращаемся к простому экрану: неподвижный фон лучше рывков.
+ * Живой фон экрану не по силам — видно по частоте кадров. Тогда возвращаемся к
+ * неподвижному: он лучше рывков. Меряем, только пока фон действительно живой,
+ * и решаем по двум замерам подряд: один провал — это загрузка.
  */
 function watchSpeed(tooSlow: () => void): void {
-  const FRAMES = 40
-  const SLOW_MS = 125
+  const FRAMES = 24
+  /** Реже 15 кадров в секунду движение рвётся */
+  const LIMIT_MS = 66
   let slowRuns = 0
   let frames = 0
   let startedAt = 0
+  const again = (ms: number) => setTimeout(() => requestAnimationFrame(tick), ms)
   const tick = (now: number) => {
     if (!full) return
-    if (document.visibilityState === 'hidden') frames = 0
-    if (frames === 0) startedAt = now
-    if (++frames > FRAMES) {
-      slowRuns = (now - startedAt) / FRAMES > SLOW_MS ? slowRuns + 1 : 0
-      frames = 0
-      // Один провал — это загрузка; два подряд — видеокарта
-      if (slowRuns >= 2) return tooSlow()
-      setTimeout(() => requestAnimationFrame(tick), 10_000)
+    const animated = isAnimated(normalizeProjectionSettings(air && air.settings).background)
+    if (document.visibilityState === 'hidden' || !animated) {
+      frames = slowRuns = 0
+      again(1000)
       return
     }
-    requestAnimationFrame(tick)
+    if (frames === 0) startedAt = now
+    if (++frames <= FRAMES) {
+      requestAnimationFrame(tick)
+      return
+    }
+    slowRuns = (now - startedAt) / FRAMES > LIMIT_MS ? slowRuns + 1 : 0
+    frames = 0
+    if (slowRuns >= 2) tooSlow()
+    else again(slowRuns ? 1500 : 10_000)
   }
-  setTimeout(() => requestAnimationFrame(tick), 3000)
+  again(1000)
 }
 
 // ── Старт ──────────────────────────────────────────────
@@ -418,5 +517,7 @@ setPanel('text', 'Подключаемся…')
 listen()
 keepAwake()
 connect(false)
-if (chooseMode(navigator.userAgent, location.hash, supports) === 'full') loadFull()
+const choice = chooseMode(location.hash, supports, wasSlow())
+if (choice.mode === 'full') openFull()
+else why = choice.why
 ;(window as unknown as { bpBooted?: boolean }).bpBooted = true

@@ -39,6 +39,8 @@ let data: Map<string, unknown>
 let peers: FakePeer[]
 let clock: number
 let core: RoomCore
+/** Коды, к которым комната попросила цифры */
+let shorts: string[]
 
 /** Комната просыпается заново: всё — только из хранилища и сокетов */
 function wake() {
@@ -50,6 +52,7 @@ function wake() {
     },
     () => peers.filter((p) => p.closed === null),
     () => clock,
+    (code) => shorts.push(code),
   )
 }
 
@@ -85,6 +88,7 @@ beforeEach(() => {
   data = new Map()
   peers = []
   clock = 1_000_000
+  shorts = []
   wake()
 })
 
@@ -258,6 +262,57 @@ describe('второй телефон', () => {
     const tab = connect({ role: 'phone', key })
     expect(phone.closed).toBe(CLOSE.replaced)
     expect(tab.last('hi')).toMatchObject({ owner: true })
+  })
+})
+
+describe('цифры к коду', () => {
+  it('экран получает их к своему коду, хозяин — к коду помощника', () => {
+    const { s, phone, code } = paired()
+    expect(shorts).toEqual([code])
+    // Ответ опоздал: код уже использован, показывать его незачем
+    core.short(code, '482915', clock)
+    expect(s.last('short')).toBeUndefined()
+
+    say(phone, { t: 'invite' })
+    const invite = phone.last('invite')!.code as string
+    core.short(invite, '111222', clock)
+    expect(phone.last('short')).toMatchObject({ code: invite, short: '111222' })
+    expect(s.last('short')).toBeUndefined()
+
+    say(s, { t: 'code', on: true })
+    core.short(codeOf(s), '333444', clock)
+    expect(s.last('short')).toMatchObject({ short: '333444' })
+    say(s, { t: 'short' })
+    expect(shorts.at(-1)).toBe(codeOf(s))
+  })
+})
+
+describe('скорость', () => {
+  it('слайд уходит на экран до записи на диск, подтверждение телефону — после', () => {
+    const { s, phone } = paired()
+    const order: string[] = []
+    const send = (name: string, peer: FakePeer) => {
+      const original = peer.send.bind(peer)
+      peer.send = (d) => (order.push(`${name}:${JSON.parse(d).t}`), original(d))
+    }
+    send('экран', s)
+    send('телефон', phone)
+    const set = data.set.bind(data)
+    data.set = (k, v) => (order.push(`диск:${k}`), set(k, v))
+    put(phone, 'Стих')
+    expect(order).toEqual(['экран:air', 'диск:air', 'телефон:ok'])
+  })
+})
+
+describe('вид экрана', () => {
+  it('телефон знает, почему вид упрощённый, и может попросить полный', () => {
+    const { s, phone } = paired()
+    say(s, { t: 'mode', mode: 'simple', why: 'slow' })
+    expect(phone.last('screen')).toMatchObject({ screen: { mode: 'simple', why: 'slow' } })
+    say(phone, { t: 'full' })
+    expect(s.last('full')).toBeTruthy()
+    say(s, { t: 'mode', mode: 'full' })
+    expect((phone.last('screen')!.screen as object)).toEqual({ online: true, mode: 'full' })
   })
 })
 

@@ -49,6 +49,11 @@ export class PhoneActions {
     return main
   }
 
+  /** Палец коснулся строки — тексты можно начинать грузить, не дожидаясь отпускания */
+  prefetch(source: ShowSource): Promise<boolean> {
+    return this.ensure(source, data.translation, projSettings.secondaryTranslation)
+  }
+
   // ── Открыть ──────────────────────────────────────────
 
   /**

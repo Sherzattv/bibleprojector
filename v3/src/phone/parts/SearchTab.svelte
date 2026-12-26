@@ -6,6 +6,7 @@
   import { data } from '../../lib/data/db.svelte'
   import type { PartsStore } from '../../lib/data/parts.svelte'
   import { buildOptions } from '../../lib/search/omni-list'
+  import type { ShowSource } from '../../lib/show/show.svelte'
   import { history } from '../../lib/show/history.svelte'
   import { songLangInfo, songLangOf } from '../../lib/songs/languages'
   import { countLabel } from '../../lib/utils/format'
@@ -60,6 +61,7 @@
     key: string
     title: string
     note: string
+    source: ShowSource
     open: (live: boolean) => void
   }
 
@@ -72,6 +74,7 @@
             key: 'ref',
             title: ref!.label,
             note: refText || data.translation,
+            source: { kind: 'bible', code: ref!.canonicalCode, chapter: ref!.chapter },
             open: (live) => void actions.openRef(ref!.canonicalCode, ref!.chapter, ref!.verse, ref!.label, live),
           },
         ]
@@ -84,6 +87,7 @@
             key: `v${v.id}`,
             title: v.ref,
             note: v.text,
+            source: { kind: 'bible', code: v.canonicalCode, chapter: v.chapter },
             open: (live) => void actions.openRef(v.canonicalCode, v.chapter, v.verse, v.ref, live),
           },
         ]
@@ -95,6 +99,7 @@
         {
           key: `s${s.id}`,
           title: s.title,
+          source: { kind: 'song', id: s.id },
           note: lang === data.songLang ? number : `${number}, ${songLangInfo(lang).label}`,
           open: (live) => {
             // Поиск уже принёс песню с текстом — второй раз её не качаем
@@ -111,6 +116,7 @@
       key: `h${h.at}`,
       title: h.reference,
       note: h.source.kind === 'song' ? 'Песня' : h.source.kind === 'bible' ? 'Библия' : 'Заметка',
+      source: h.source,
       open: (live) => void actions.openSource(h.source, h.reference, live),
     })),
   )
@@ -133,7 +139,7 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col">
-  <div class="scroll flex min-h-0 flex-1 flex-col gap-1.5 px-3 pt-3 pb-2" role="list" aria-label="Результаты поиска">
+  <div class="scroll flex min-h-0 flex-1 flex-col gap-1.5 px-3 pt-3 pb-2" role="list" aria-label="Результаты поиска" data-answer={search.client.results.query}>
     <div class="mt-auto"></div>
     {#if list.length}
       <p class="px-1 text-xs text-muted">{query.trim() ? 'Касание откроет слайды, «Показать» выведет сразу' : 'Недавно на экране'}</p>
@@ -146,7 +152,7 @@
     {/if}
     {#each list as row (row.key)}
       <div role="listitem">
-        <ResultRow title={row.title} note={row.note} onopen={() => run(row, false)} onlive={() => run(row, true)} />
+        <ResultRow title={row.title} note={row.note} ontouch={() => void actions.prefetch(row.source)} onopen={() => run(row, false)} onlive={() => run(row, true)} />
       </div>
     {/each}
   </div>

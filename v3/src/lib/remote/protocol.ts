@@ -13,6 +13,8 @@ export const PROTOCOL = 'bp1'
 export const API_PREFIX = '/api/'
 /** Проверка связи: по ответу видно, исчерпан ли дневной лимит */
 export const HEALTH_PATH = '/api/health'
+/** Шесть цифр с экрана → комната и код, как в QR (POST) */
+export const SHORT_PATH = '/api/code'
 
 /** Признак жизни: на него отвечает сама платформа, не будя комнату */
 export const PING = 'p'
@@ -152,10 +154,17 @@ export interface PhoneInfo {
   online: boolean
 }
 
-/** Экран на связи; mode — простой режим для старых телевизоров или полный */
+/**
+ * Почему экран упрощённый: old — браузер не умеет живые фоны, slow — не
+ * хватает мощности, chosen — так открыли сами
+ */
+export type SimpleReason = 'old' | 'slow' | 'chosen'
+
+/** Экран на связи; mode — полный вид, упрощённый или окно компьютера */
 export interface ScreenInfo {
   online: boolean
   mode: 'full' | 'simple' | 'computer' | null
+  why?: SimpleReason
 }
 
 /** Пульт → комната */
@@ -167,6 +176,8 @@ export type FromPhone =
   /** Код для ещё одного телефона */
   | { t: 'invite' }
   | { t: 'kick'; id: string }
+  /** Попробовать на экране полный вид ещё раз */
+  | { t: 'full' }
   /** Уйти самому; последний ушедший возвращает экран к QR-коду */
   | { t: 'leave' }
   /** Отключить экран: все пульты уходят, экран снова ждёт код */
@@ -174,11 +185,13 @@ export type FromPhone =
 
 /** Экран → комната */
 export type FromScreen =
-  | { t: 'mode'; mode: 'full' | 'simple' }
+  | { t: 'mode'; mode: 'full' | 'simple'; why?: SimpleReason }
   /** Слайд номер rev действительно показан */
   | { t: 'seen'; rev: number }
   /** Человек у экрана просит код для другого телефона (или передумал) */
   | { t: 'code'; on: boolean }
+  /** Код всё ещё на экране, а срок цифр подходит — продлить */
+  | { t: 'short' }
 
 /** Комната → пульт */
 export type ToPhone =
@@ -204,6 +217,8 @@ export type ToPhone =
   | { t: 'phones'; phones: PhoneInfo[]; owner: boolean }
   | { t: 'asks'; asks: Array<{ id: string; name: string }> }
   | { t: 'invite'; code: string; until: number }
+  /** Те же права, что у кода, цифрами — продиктовать или набрать */
+  | { t: 'short'; code: string; short: string }
   /** Ждём разрешения хозяина */
   | { t: 'wait' }
 
@@ -212,6 +227,9 @@ export type ToScreen =
   | { t: 'room'; now: number; code: string | null; paired: boolean; rev: number; air: Air | null }
   | { t: 'code'; code: string | null; paired: boolean; name?: string }
   | { t: 'air'; rev: number; air: Air | null }
+  | { t: 'short'; code: string; short: string; until: number }
+  /** Оператор просит попробовать полный вид */
+  | { t: 'full' }
 
 export function parseMessage(raw: unknown): { t: string; [k: string]: unknown } | null {
   if (typeof raw !== 'string' || raw.length > MAX_MESSAGE) return null

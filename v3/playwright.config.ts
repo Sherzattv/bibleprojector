@@ -43,7 +43,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `node ../scripts/dev-server.mjs ${remotePort}`,
+      command: `node ../scripts/dev-server.mjs ${remotePort} --fresh`,
       url: `${remoteURL}/api/health`,
       reuseExistingServer: !process.env.CI,
       // Иначе Playwright убивает обёртку мгновенно, а wrangler остаётся жить

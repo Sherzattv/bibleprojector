@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import { phoneHost } from '../../remote/host.svelte'
   import Qr from './Qr.svelte'
+  import ShortCode from './ShortCode.svelte'
 
   /** Панель «Управлять с телефона»: код, список телефонов, отключение */
   const control = $derived(phoneHost.control)
@@ -24,6 +25,17 @@
     if (control?.phase === 'closed') untrack(() => phoneHost.forget())
   })
 
+  let copied = $state('')
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(phoneHost.url ?? '')
+      copied = 'Скопировано, отправьте себе'
+    } catch {
+      copied = 'Не вышло скопировать'
+    }
+    setTimeout(() => (copied = ''), 3000)
+  }
+
   const small =
     'h-7 rounded border border-stroke-2 bg-panel px-2 text-sm text-muted hover:bg-hover hover:text-ink'
 </script>
@@ -31,6 +43,8 @@
 <div class="text-sm font-medium text-ink">Управлять с телефона</div>
 {#if phoneHost.url}
   <Qr text={phoneHost.url} />
+  {#if control?.invite?.short}<ShortCode short={control.invite.short} />{/if}
+  <button class={small} onclick={copy}>{copied || 'Скопировать ссылку для телефона'}</button>
   <p class="text-xs text-faint">
     Наведите камеру телефона. Код виден только здесь и сработает один раз. Телефон и этот пульт
     управляют вместе: выполняется последнее нажатие.

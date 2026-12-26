@@ -6,7 +6,7 @@
  */
 import { createSongSearchAsync, createVerseSearch, type SongSearch } from './engine'
 import type { BackendRequest, BackendResponse } from './backend'
-import type { BibleDb, SongRow } from '../data/db.svelte'
+import type { BibleDb, BookRow, SongRow } from '../data/db.svelte'
 
 export type PhoneSearchRequest =
   | Extract<BackendRequest, { type: 'search' }>
@@ -14,6 +14,9 @@ export type PhoneSearchRequest =
   | { type: 'catalog'; songs: SongRow[] }
   /** Начать загрузку полных баз: песни всех языков и перевод */
   | { type: 'full'; translation: string }
+  /** Отдать текст из уже загруженной базы, без сети; ask — номер вопроса */
+  | { type: 'song'; ask: number; id: number }
+  | { type: 'book'; ask: number; translation: string; bookId: number }
 
 export type PhoneSearchResponse =
   | BackendResponse
@@ -22,6 +25,7 @@ export type PhoneSearchResponse =
    * перевода. Запрос, набранный раньше, после этого стоит повторить
    */
   | { type: 'progress'; songs: boolean; translations: string[]; failed: boolean }
+  | { type: 'local'; ask: number; value: SongRow | BookRow | null }
 
 /** Откуда воркер берёт полные базы */
 export interface FullData {
@@ -34,6 +38,8 @@ export function createPhoneBackend(full: FullData, reply: (msg: PhoneSearchRespo
   let songsFull = false
   const verses = createVerseSearch()
   const translations: string[] = []
+  let fullSongs = new Map<number, SongRow>()
+  const bibles = new Map<string, BibleDb>()
   // Базы разбираем строго по одной: две сразу — двойной пик памяти
   let queue: Promise<unknown> = Promise.resolve()
   const asked = new Set<string>()
@@ -68,14 +74,25 @@ export function createPhoneBackend(full: FullData, reply: (msg: PhoneSearchRespo
       }
       if (req.type === 'full') {
         enqueue('песни', async () => {
-          songSearch = await createSongSearchAsync(await full.songs())
+          const songs = await full.songs()
+          fullSongs = new Map(songs.map((s) => [s.id, s]))
+          songSearch = await createSongSearchAsync(songs)
           songsFull = true
         })
         enqueue(req.translation, async () => {
-          await verses.buildAsync(req.translation, await full.bible(req.translation))
+          const db = await full.bible(req.translation)
+          bibles.set(req.translation, db)
+          await verses.buildAsync(req.translation, db)
           translations.push(req.translation)
         })
         return
+      }
+      if (req.type === 'song') {
+        return reply({ type: 'local', ask: req.ask, value: fullSongs.get(req.id) ?? null })
+      }
+      if (req.type === 'book') {
+        const book = bibles.get(req.translation)?.Books.find((b) => b.BookId === req.bookId)
+        return reply({ type: 'local', ask: req.ask, value: book ?? null })
       }
       reply({
         seq: req.seq,

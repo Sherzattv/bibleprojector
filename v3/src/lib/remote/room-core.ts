@@ -20,6 +20,7 @@ import {
   type Credentials,
   type PhoneInfo,
   type ScreenInfo,
+  type SimpleReason,
   type ToPhone,
   type ToScreen,
 } from './protocol'
@@ -40,6 +41,7 @@ export interface PeerInfo {
   /** Ключ ожидающего: с ним он войдёт, если хозяин разрешит */
   key?: string
   mode?: 'full' | 'simple'
+  why?: SimpleReason
 }
 
 export interface Peer {
@@ -98,6 +100,8 @@ export class RoomCore {
     private store: RoomStore,
     private peers: () => Peer[],
     private now: () => number = () => Date.now(),
+    /** Код показывают — пора выдать к нему цифры; ответ придёт в short() */
+    private onCode: (code: string, ms?: number) => void = () => {},
   ) {
     this.room = (store.get('room') as RoomState | undefined) ?? null
     const air = (store.get('air') as AirState | undefined) ?? EMPTY_AIR
@@ -150,7 +154,21 @@ export class RoomCore {
       rev: this.air.rev,
       air: this.air.air,
     })
+    if (this.room.code) this.onCode(this.room.code)
     this.tellScreenStatus()
+  }
+
+  /** Цифры к коду готовы: экрану — к его коду, хозяину — к коду помощника */
+  short(code: string, short: string, until: number): void {
+    const { room } = this
+    if (!room) return
+    if (room.code === code) this.tellScreens({ t: 'short', code, short, until })
+    else if (room.invites.some((i) => i.code === code)) {
+      const owner = room.phones.find((p) => p.owner)?.id
+      for (const p of this.phonePeers()) {
+        if (p.info!.id === owner) this.tell(p, { t: 'short', code, short })
+      }
+    }
   }
 
   private join(peer: Peer, key: string, code: string, name: string): void {
@@ -223,6 +241,7 @@ export class RoomCore {
 
     if (msg.t === 'put') this.put(peer, msg)
     else if (msg.t === 'leave') this.leave(phone)
+    else if (msg.t === 'full') this.tellScreens({ t: 'full' })
     else if (!phone.owner) return
     else if (msg.t === 'answer') this.answer(String(msg.id), msg.ok === true)
     else if (msg.t === 'invite') this.invite(peer)
@@ -233,18 +252,27 @@ export class RoomCore {
   private fromScreen(peer: Peer, info: PeerInfo, msg: { t: string; [k: string]: unknown }): void {
     const room = this.room!
     if (msg.t === 'mode') {
-      peer.setInfo({ ...info, mode: msg.mode === 'full' ? 'full' : 'simple' })
+      const why = (['old', 'slow', 'chosen'] as const).find((w) => w === msg.why)
+      peer.setInfo({
+        role: info.role,
+        id: info.id,
+        mode: msg.mode === 'full' ? 'full' : 'simple',
+        ...(why ? { why } : {}),
+      })
       this.tellScreenStatus()
     } else if (msg.t === 'seen' && typeof msg.rev === 'number') {
       if (msg.rev <= this.air.seen || msg.rev > this.air.rev) return
       this.air.seen = msg.rev
-      this.store.put('seen', msg.rev)
       this.tellAllPhones({ t: 'seen', rev: msg.rev })
+      this.store.put('seen', msg.rev)
+    } else if (msg.t === 'short') {
+      if (room.code) this.onCode(room.code)
     } else if (msg.t === 'code') {
       if (msg.on === true) room.code ??= newCode()
       else if (room.phones.length) room.code = null
       this.saveRoom()
       this.tellScreens({ t: 'code', code: room.code, paired: room.phones.length > 0 })
+      if (room.code) this.onCode(room.code)
     }
   }
 
@@ -258,11 +286,15 @@ export class RoomCore {
       air: { content: air.content, settings: air.settings ?? null },
       session: msg.session ?? null,
     }
-    this.store.put('air', this.air)
     const { rev } = this.air
-    this.tell(peer, { t: 'ok', n: Number(msg.n) || 0, rev })
+    // Слайд — на экран раньше записи: Durable Object придерживает всё, что
+    // отправлено после неё, пока диск не подтвердит, а зал ждать не должен.
+    // «Принято» телефону — после: до него он считает слайд неотправленным и
+    // повторит, если запись не удалась
     this.tellScreens({ t: 'air', rev, air: this.air.air })
     this.tellAllPhones({ t: 'sync', rev, air: this.air.air!, session: this.air.session }, peer)
+    this.store.put('air', this.air)
+    this.tell(peer, { t: 'ok', n: Number(msg.n) || 0, rev })
   }
 
   private answer(id: string, ok: boolean): void {
@@ -291,6 +323,7 @@ export class RoomCore {
     room.invites = [...room.invites.filter((i) => i.until > this.now()), invite].slice(-3)
     this.saveRoom()
     this.tell(peer, { t: 'invite', ...invite })
+    this.onCode(invite.code, INVITE_MS)
   }
 
   private kick(id: string, by: Phone): void {
@@ -323,6 +356,7 @@ export class RoomCore {
     this.saveRoom()
     this.tellScreens({ t: 'air', rev: this.air.rev, air: null })
     this.tellScreens({ t: 'code', code: room.code, paired: false })
+    this.onCode(room.code!)
   }
 
   // ── Уход и срок жизни ────────────────────────────────
@@ -410,7 +444,12 @@ export class RoomCore {
       return { online: this.phonePeers().some((p) => p.info!.id === host), mode: 'computer' }
     }
     const screens = this.peers().filter((p) => p.info?.role === 'screen')
-    return { online: screens.length > 0, mode: screens[0]?.info?.mode ?? null }
+    const info = screens[0]?.info
+    return {
+      online: screens.length > 0,
+      mode: info?.mode ?? null,
+      ...(info?.why ? { why: info.why } : {}),
+    }
   }
 
   private tell(peer: Peer, msg: ToPhone | ToScreen): void {

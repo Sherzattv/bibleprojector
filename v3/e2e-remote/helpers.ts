@@ -25,6 +25,10 @@ export async function scan(page: Page, selector = '#qr'): Promise<string> {
     const { data: pixels } = ctx.getImageData(0, 0, img.width, img.height)
     return { pixels: Array.from(pixels), width: img.width, height: img.height }
   }, shot)
+  // jsQR вытянет и чёрное на тёмном, а камера — нет: подложка обязана быть белой
+  // Точка чуть внутри поля: сам край снимка бывает дробным
+  const margin = (6 * image.width + 6) * 4
+  expect(Math.min(...image.pixels.slice(margin, margin + 3)), 'QR-код на белом поле').toBeGreaterThan(240)
   const code = jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)
   expect(code, 'QR-код должен читаться').not.toBeNull()
   return code!.data

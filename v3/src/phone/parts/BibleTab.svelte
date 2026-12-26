@@ -38,6 +38,12 @@
     if (area) area.scrollTop = 0
   })
 
+  function pickBook(code: string) {
+    bible.book = code
+    // Пока выбирают главу и стих, книга успевает приехать
+    void parts.ensureBook(data.translation, code)
+  }
+
   function pickVerse(verse: number) {
     const { book, chapter } = bible
     if (!book || !chapter) return
@@ -62,7 +68,7 @@
           <button
             class="{cell} truncate {russian ? '' : 'px-2 text-sm'}"
             aria-label={bookTitleIn(b.code, data.translation)}
-            onclick={() => (bible.book = b.code)}
+            onclick={() => pickBook(b.code)}
             >{russian ? short(b.abbr[0]) : bookTitleIn(b.code, data.translation)}</button
           >
         {/each}

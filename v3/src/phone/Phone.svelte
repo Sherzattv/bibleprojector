@@ -9,8 +9,9 @@
   import { roomSocketUrl } from '../lib/remote/protocol'
   import { setlist } from '../lib/show/setlist.svelte'
   import { show } from '../lib/show/show.svelte'
-  import { PhoneActions, type Tab } from './actions.svelte'
-  import { markBorrowed, readPairing } from './pairing'
+  import { ui } from '../lib/ui/notices.svelte'
+  import { PhoneActions, itemSource, type Tab } from './actions.svelte'
+  import { markBorrowed, readPairing, telegramStart } from './pairing'
   import { PhoneSearch } from './search.svelte'
   import { onKeyboard } from './viewport'
   import AirStrip from './parts/AirStrip.svelte'
@@ -33,9 +34,10 @@
    * Пульт на телефоне. Вся логика эфира — та же, что на компьютере; здесь
    * раскладка под большой палец: важное внизу, экран зала — полоской сверху.
    */
-  const pairing = readPairing(location.hash)
+  const pairing = readPairing(telegramStart(location.search, location.hash) || location.hash)
   const parts = new PartsStore(data, '/app/data/')
   const search = new PhoneSearch()
+  parts.local = search
   const actions = new PhoneActions(parts)
 
   const control = pairing
@@ -91,10 +93,36 @@
     if (control.fresh && !show.source && setlist.items.length) untrack(() => void actions.openItem(0))
   })
 
+  // Тексты порядка служения — заранее, по одному: пункт откроется сразу и
+  // даже если к этому времени пропадёт сеть
+  $effect(() => {
+    if (control?.phase !== 'ready' || data.status !== 'ready') return
+    const items = [...setlist.items]
+    // Сменили перевод — тексты нужны уже в нём
+    void data.translation
+    let stopped = false
+    untrack(async () => {
+      for (const item of items) {
+        await new Promise((r) => setTimeout(r, 250))
+        if (stopped) return
+        await actions.prefetch(itemSource(item))
+      }
+    })
+    return () => (stopped = true)
+  })
+
   // Второй перевод мог приехать позже главы
   $effect(() => {
     void data.bibles
     untrack(() => show.refreshSecondary())
+  })
+
+  // Экран сам перешёл на упрощённый вид — оператор должен узнать об этом сразу
+  let slow = false
+  $effect(() => {
+    const now = control?.screen.why === 'slow'
+    if (now && !slow) ui.notify('Экран не тянет живой фон — показываю неподвижный. Слайды работают как обычно.')
+    slow = now
   })
 
   let sheet = $state<'look' | 'saver' | 'devices' | 'verse' | null>(null)
@@ -169,7 +197,7 @@
     {#if control.owner && control.asks.length}
       <AskSheet {control} />
     {:else if sheet === 'look'}
-      <Sheet title="Вид экрана" onclose={close}><Look {actions} simple={control.screen.mode === 'simple'} /></Sheet>
+      <Sheet title="Вид экрана" onclose={close}><Look {actions} screen={control.screen} onfull={() => control.tryFull()} /></Sheet>
     {:else if sheet === 'saver'}
       <Sheet title="Заставка" onclose={close}><Saver onclose={close} /></Sheet>
     {:else if sheet === 'devices'}

@@ -17,6 +17,7 @@ import {
 } from '../v3/src/lib/remote/protocol'
 import { ROOM_TTL_MS, RoomCore, type Peer, type PeerInfo } from '../v3/src/lib/remote/room-core'
 import type { Env } from './index'
+import { LOBBY_NAME } from './lobby'
 
 /** Срок двигаем не чаще раза в час: каждая запись считается в лимит */
 const TTL_STEP_MS = 3600_000
@@ -42,7 +43,21 @@ export class Room extends DurableObject<Env> {
           .getWebSockets()
           .filter((ws) => ws.readyState === WebSocket.OPEN)
           .map((ws) => this.peer(ws)),
+      undefined,
+      (code, ms) => ctx.waitUntil(this.issueShort(code, ms)),
     )
+  }
+
+  /** Цифры к коду. Не вышло — остаётся QR: он от них не зависит */
+  private async issueShort(code: string, ms?: number): Promise<void> {
+    const room = this.ctx.storage.kv.get<string>('name')
+    if (!room) return
+    try {
+      const { short, until } = await this.env.LOBBY.getByName(LOBBY_NAME).issue(room, code, ms)
+      this.core.short(code, short, until)
+    } catch (e) {
+      console.error('Короткий код не выдан', e)
+    }
   }
 
   /** Обёртки пересоздаются на каждый вызов, а сравнивать надо соединения */
@@ -83,6 +98,9 @@ export class Room extends DurableObject<Env> {
     const pair = new WebSocketPair()
     const [client, server] = [pair[0], pair[1]]
     this.ctx.acceptWebSocket(server)
+    // Своё имя комната узнаёт только из адреса; в пустую комнату не пишем
+    const name = new URL(request.url).pathname.split('/').pop()!
+    if (who.role === 'screen' || who.role === 'host') this.ctx.storage.kv.put('name', name)
     this.core.connect(this.peer(server), who, deviceName(request.headers.get('user-agent')))
     await this.prolong()
     return new Response(null, {

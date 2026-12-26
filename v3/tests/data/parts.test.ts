@@ -70,6 +70,21 @@ describe('базы частями', () => {
     expect(net.mock.calls.map(([u]) => u)).not.toContain('/d/parts/ru-0.json')
   })
 
+  it('что уже есть в телефоне целиком, из сети не тянет', async () => {
+    parts.local = {
+      song: async (id) => (id === 2 ? { id: 2, title: 'Б', text: 'из воркера' } : null),
+      book: async (tr) => (tr === 'RST' ? (files['rst-43.json'] as never) : null),
+    }
+    expect(await parts.ensureSong(2)).toBe(true)
+    expect(data.songsById.get(2)?.text).toBe('из воркера')
+    expect(await parts.ensureBook('RST', 'JHN')).toBe(true)
+    // Чего там нет — обычным путём
+    expect(await parts.ensureSong(3)).toBe(true)
+    const asked = net.mock.calls.map(([u]) => u)
+    expect(asked).not.toContain('/d/parts/rst-43.json')
+    expect(asked).toContain('/d/parts/ru-1.json')
+  })
+
   it('чего нет — честное false, пульт жив', async () => {
     expect(await parts.ensureSong(99)).toBe(false)
     expect(await parts.ensureBook('RST', 'GEN')).toBe(false)

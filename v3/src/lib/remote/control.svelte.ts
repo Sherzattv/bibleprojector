@@ -58,7 +58,7 @@ export class RemoteControl {
   asks = $state.raw<Array<{ id: string; name: string }>>([])
   screen = $state.raw<ScreenInfo>({ online: false, mode: null })
   /** Код для помощника, который сейчас показывает этот пульт */
-  invite = $state.raw<{ code: string; until: number } | null>(null)
+  invite = $state.raw<{ code: string; until: number; short?: string } | null>(null)
   private rev = $state(0)
   private seen = $state(0)
   /** Комната была пустой: состояние экрана начинается с этого пульта */
@@ -143,6 +143,10 @@ export class RemoteControl {
   kick(id: string): void {
     this.socket.send({ t: 'kick', id })
   }
+  /** Попросить экран открыть полный вид: живые фоны и все переходы */
+  tryFull(): void {
+    this.socket.send({ t: 'full' })
+  }
   /** Хозяин отключает экран целиком, помощник — только себя */
   disconnect(): void {
     this.socket.send({ t: this.owner ? 'end' : 'leave' })
@@ -226,6 +230,11 @@ export class RemoteControl {
         return
       case 'invite':
         this.invite = { code: m.code as string, until: (m.until as number) - this.offset }
+        return
+      case 'short':
+        if (this.invite?.code === m.code) {
+          this.invite = { ...this.invite!, short: m.short as string }
+        }
     }
   }
 

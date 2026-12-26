@@ -51,6 +51,7 @@
   {#each sorted.slice(0, shown) as song (song.id)}
     <button
       class="flex min-h-13 w-full items-center gap-3 border-b border-stroke text-left"
+      onpointerdown={() => void actions.prefetch({ kind: 'song', id: song.id })}
       onclick={() => void actions.openSong(song.id, song.title)}
     >
       <span class="w-11 shrink-0 text-right text-sm text-muted tabular-nums">{song.songNumber ?? '—'}</span>
