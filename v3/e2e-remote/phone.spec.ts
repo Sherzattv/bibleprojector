@@ -35,7 +35,7 @@ test('код с экрана → пульт → стих и песня на эк
 
   // Полная база докачалась в фоне — ищутся и слова посреди куплета
   await tab(page, 'Поиск')
-  await expect(page.getByText('слова песен и стихов загружаются')).toBeHidden({ timeout: 40_000 })
+  await expect(page.getByText('Поиск по словам ещё загружается')).toBeHidden({ timeout: 40_000 })
   await searchAndShow(page, 'солнце дарит вечный рассвет', /^Показать: 1000 рук/)
   await searchAndShow(page, 'возлюбил бог мир', /^Показать: От Иоанна 3:16/)
   await expect(main).toContainText('Ибо так возлюбил Бог мир')

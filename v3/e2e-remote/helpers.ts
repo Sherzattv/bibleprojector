@@ -51,7 +51,9 @@ export async function openPhone(
   const { defaultBrowserType: _, ...pixel } = devices['Pixel 7']
   const context = await browser.newContext({ ...pixel, ...(viewport ? { viewport } : {}) })
   const page = await context.newPage()
-  if (!fullSearch) await page.route(/\/app\/data\/[a-z_]+\.json$/, (route) => route.abort())
+  if (!fullSearch) {
+    await page.route(/\/app\/data\/(songs|rst|nrt|ktb|kyb)[a-z_]*\.json$/, (route) => route.abort())
+  }
   const live = new Set<WebSocketRoute>()
   let down = false
   await page.routeWebSocket(/\/api\/room\//, (ws) => {

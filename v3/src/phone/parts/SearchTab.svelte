@@ -159,7 +159,7 @@
         </button>
       {:else}
         <LoaderCircle size={14} class="shrink-0 animate-spin" />
-        Названия и ссылки уже ищутся, слова песен и стихов загружаются
+        Поиск по словам ещё загружается
       {/if}
     </div>
   {/if}
