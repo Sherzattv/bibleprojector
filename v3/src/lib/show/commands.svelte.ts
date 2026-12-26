@@ -36,14 +36,14 @@ function songMissingNotice(id: number, label?: string): string {
 function videoObstacle(mode: VideoMode): string | null {
   if (!videoDeck.online) return 'Нет интернета: ролик не заиграет. На экране ничего не изменилось.'
   const status = mode === 'music' ? videoDeck.desk.status : videoDeck.preview.status
+  const ref = mode === 'music' ? videoDeck.openMusic : videoDeck.preview.ref
+  const lookup = videoDeck.lookupOf(ref?.videoId)
   if (status?.phase === 'error' && isFatalError(status.error)) {
-    return playerErrorText(status.error!)
+    return playerErrorText(status.error!, lookup)
   }
   // GO нажали раньше, чем ответил плеер, а справка уже знает, что ролика нет
-  const { lookup } = videoDeck
-  const ref = mode === 'music' ? videoDeck.openMusic : videoDeck.preview.ref
   const unanswered = !status || status.phase === 'loading'
-  if (unanswered && lookup?.result === 'missing' && lookup.videoId === ref?.videoId) {
+  if (unanswered && lookup === 'missing') {
     return playerErrorText(PLAYER_ERROR.notFound)
   }
   return null

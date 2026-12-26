@@ -26,6 +26,9 @@ describe('ошибки YouTube понятны без кодов', () => {
     expect(playerErrorText(100)).toMatch(/удалён или закрыт/)
     expect(playerErrorText(101)).toBe(playerErrorText(150))
     expect(playerErrorText(150)).toMatch(/другого канала/)
+    expect(playerErrorText(150, 'found')).toMatch(/только на самом YouTube/)
+    // Настоящий YouTube отвечает 150 и на удалённый ролик
+    expect(playerErrorText(150, 'missing')).toBe(playerErrorText(100))
     expect(playerErrorText(153)).toMatch(/адрес/)
     expect(playerErrorText(-1)).toMatch(/интернет/)
     expect(playerErrorText(777)).toMatch(/777/)
@@ -49,7 +52,7 @@ describe('проверка до GO', () => {
   it('ошибка плеера видна сразу; временную можно повторить', () => {
     expect(videoChecks(input({ probe: { phase: 'error', error: 150 } }))[0]).toEqual({
       level: 'bad',
-      text: playerErrorText(150),
+      text: playerErrorText(150, 'found'),
     })
     expect(videoChecks(input({ probe: { phase: 'error', error: -1 } }))[0].action).toBe('retry')
   })

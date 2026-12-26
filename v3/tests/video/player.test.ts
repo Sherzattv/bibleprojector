@@ -292,6 +292,20 @@ describe('звук заблокирован браузером', () => {
     expect(status.phase).toBe('starting')
   })
 
+  it('шёл без звука, звук включили без разрешения — встаёт, а не играет спрятанным', () => {
+    sound = false
+    player.update(plan, false)
+    FakeDriver.last.events.ready()
+    send({ type: 'mute', on: true })
+    send({ type: 'play' })
+    FakeDriver.last.begin()
+    run(500)
+    send({ type: 'mute', on: false })
+    expect(status.phase).toBe('blocked')
+    expect(FakeDriver.last.log.at(-1)).toBe('pause')
+    expect(events.at(-1)).toBe('hidden')
+  })
+
   it('YouTube сам сообщил о блокировке', () => {
     player.update(plan, false)
     FakeDriver.last.events.ready()

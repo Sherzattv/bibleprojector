@@ -15,6 +15,8 @@ export const VIDEO = {
   second: 'okvideo0002',
   ad: 'withad00001',
   removed: 'removed0100',
+  /** Настоящий YouTube и на удалённый ролик отвечает 150, а справочная — 400 */
+  gone150: 'gone0000150',
   noEmbed101: 'noembed0101',
   noEmbed150: 'noembed0150',
   noReferer: 'noreferr153',
@@ -76,7 +78,7 @@ const say = (m) => parent.postMessage({ fake: true, info: info(), ...m }, '*')
 const info = () => ({ time: started ? v.currentTime : start, duration: started ? v.duration || 0 : 0, title: TITLES[id] || '' })
 const state = (data) => say({ event: 'onStateChange', data })
 const bar = () => { title.textContent = 'Канал YouTube · ' + (TITLES[id] || id); title.hidden = !v.paused }
-const failure = () => ({ removed0100: 100, noembed0101: 101, noembed0150: 150, noreferr153: 153 })[id] || (REFERER ? 0 : 153)
+const failure = () => ({ removed0100: 100, gone0000150: 150, noembed0101: 101, noembed0150: 150, noreferr153: 153 })[id] || (REFERER ? 0 : 153)
 const begin = () => { started = true; v.play().then(bar, () => { started = false; say({ event: 'onAutoplayBlocked' }) }) }
 const commands = {
   listening() { if (linked) return; linked = true; say({ event: 'onReady' }); if (failure()) say({ event: 'onError', data: failure() }) },
@@ -147,7 +149,7 @@ export async function fakeYouTube(context: BrowserContext): Promise<FakeYouTube>
     if (url.pathname === '/oembed') {
       const id = new URL(url.searchParams.get('url')!).searchParams.get('v')!
       const cors = { 'access-control-allow-origin': '*' }
-      const status = id === VIDEO.removed ? 404 : id.startsWith('noembed') ? 401 : 200
+      const status = id === VIDEO.removed ? 404 : id === VIDEO.gone150 ? 400 : 200
       return route.fulfill({
         status,
         headers: cors,

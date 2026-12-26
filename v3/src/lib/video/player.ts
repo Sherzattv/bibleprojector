@@ -250,8 +250,8 @@ export class VideoPlayer {
       this.report()
       return
     }
+    const active = this.phase !== 'ready' && this.phase !== 'paused' && this.phase !== 'blocked'
     if (!this.wants()) {
-      const active = this.phase !== 'ready' && this.phase !== 'paused' && this.phase !== 'blocked'
       if (active) {
         this.pause()
         this.phase = this.moved ? 'paused' : 'ready'
@@ -268,6 +268,8 @@ export class VideoPlayer {
     // Со звуком без разрешения браузер не запустит: не показываем залу
     // стоящий плеер, а сразу говорим оператору. Без звука — можно всегда
     if (!this.plan!.muted && this.options.canSound?.() === false) {
+      // Ролик шёл без звука, и звук попросили посреди показа
+      if (active) this.pause()
       this.phase = 'blocked'
       this.show(false)
       this.report()

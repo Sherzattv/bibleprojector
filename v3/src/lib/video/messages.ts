@@ -5,8 +5,15 @@
  */
 import { PLAYER_ERROR, type PlayerPhase, type PlayerStatus, type VideoMode } from './protocol'
 
-/** Что случилось и что делать — двумя короткими фразами */
-export function playerErrorText(code: number): string {
+/** Ответ справочной YouTube (oEmbed) о ролике */
+export type LookupResult = 'found' | 'forbidden' | 'missing' | 'unknown'
+
+/**
+ * Что случилось и что делать — двумя короткими фразами. Удалённому ролику
+ * плеер отвечает тем же кодом 150, что и запрету на показ, — причину
+ * различает справочная (проверено на настоящем YouTube).
+ */
+export function playerErrorText(code: number, lookup: LookupResult = 'unknown'): string {
   switch (code) {
     case PLAYER_ERROR.badRequest:
       return 'Ссылка на ролик повреждена. Скопируйте её на YouTube ещё раз.'
@@ -14,7 +21,10 @@ export function playerErrorText(code: number): string {
       return 'Ролик удалён или закрыт автором. Найдите другой такой же.'
     case PLAYER_ERROR.embedForbidden:
     case PLAYER_ERROR.embedForbiddenAlias:
-      return 'Автор разрешил смотреть этот ролик только на самом YouTube. Возьмите такой же ролик у другого канала.'
+      if (lookup === 'missing') return playerErrorText(PLAYER_ERROR.notFound)
+      return lookup === 'found'
+        ? 'Автор разрешил смотреть этот ролик только на самом YouTube. Возьмите такой же ролик у другого канала.'
+        : 'YouTube не даёт показать этот ролик у нас: автор запретил или закрыл его. Возьмите такой же ролик у другого канала.'
     case PLAYER_ERROR.noReferer:
       return `YouTube не увидел адрес нашего сайта (ошибка 153). Откройте приложение по обычному адресу bibleprojector.kz/app и отключите расширения, которые прячут адрес сайта.`
     case PLAYER_ERROR.noPlayer:
@@ -38,9 +48,6 @@ export function isFatalError(code: number | null): boolean {
     code === PLAYER_ERROR.noReferer
   )
 }
-
-/** Ответ справочной YouTube (oEmbed) о ролике */
-export type LookupResult = 'found' | 'forbidden' | 'missing' | 'unknown'
 
 export interface CheckInput {
   mode: VideoMode
@@ -104,7 +111,7 @@ export function videoChecks(input: CheckInput): Check[] {
 function probeCheck({ probe, lookup }: CheckInput): Check {
   if (probe?.phase === 'error' && probe.error !== null) {
     return isFatalError(probe.error)
-      ? { level: 'bad', text: playerErrorText(probe.error) }
+      ? { level: 'bad', text: playerErrorText(probe.error, lookup) }
       : { level: 'bad', text: playerErrorText(probe.error), action: 'retry' }
   }
   if (lookup === 'missing') return { level: 'bad', text: playerErrorText(PLAYER_ERROR.notFound) }

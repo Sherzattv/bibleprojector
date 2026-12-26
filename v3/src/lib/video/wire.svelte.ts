@@ -2,6 +2,7 @@
  * Связи роликов с остальным пультом: сеть, порядок служения, экран и
  * клавиатура. Вызывать при инициализации корневого компонента пульта.
  */
+import { untrack } from 'svelte'
 import type { ProjectorLink } from '../projector/link.svelte'
 import { watchScreen } from '../show/commands.svelte'
 import { setlist } from '../show/setlist.svelte'
@@ -35,7 +36,12 @@ export function wireVideo(projector: ProjectorLink): void {
   }
 
   $effect(() => {
-    const sync = () => (videoDeck.online = navigator.onLine !== false)
+    const sync = () => {
+      const online = navigator.onLine !== false
+      const back = online && !untrack(() => videoDeck.online)
+      videoDeck.online = online
+      if (back) untrack(() => videoDeck.recover())
+    }
     sync()
     window.addEventListener('online', sync)
     window.addEventListener('offline', sync)

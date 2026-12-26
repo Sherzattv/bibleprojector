@@ -90,7 +90,7 @@
 
     {#if phase === 'error' && status?.error != null}
       <div class="flex items-center gap-2">
-        <p class="min-w-0 flex-1 text-sm text-ink">{playerErrorText(status.error)}</p>
+        <p class="min-w-0 flex-1 text-sm text-ink">{playerErrorText(status.error, videoDeck.lookupOf(slot.ref.videoId))}</p>
         {#if !isFatalError(status.error)}
           <button class={btn} onclick={() => videoDeck.retry()}><RotateCw size={13} />Повторить</button>
         {/if}

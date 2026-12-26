@@ -18,6 +18,7 @@ import {
 } from '../utils/storage'
 import { lookupVideo, type VideoLookup } from './lookup'
 import { videoLibrary } from './library.svelte'
+import type { LookupResult } from './messages'
 import { PlayerSlot, type Sound } from './slot.svelte'
 import {
   clampVolume,
@@ -169,6 +170,15 @@ export class VideoDeck {
     if (this.desk.phase === 'error' && this.desk.ref) this.desk.load(this.desk.ref, this.sound)
   }
 
+  /**
+   * Интернет вернулся: готовим то, что не загрузилось. Ролик в эфире сам не
+   * возобновляем — зал уже занят другим, решает оператор
+   */
+  recover() {
+    const broken = [this.preview, this.desk].some((s) => s.phase === 'error')
+    if (broken && !this.onAir) this.retry()
+  }
+
   // ─── Эфир ──────────────────────────────────────────────────────────
 
   /** GO по ролику: экран зала отдан ему */
@@ -188,6 +198,11 @@ export class VideoDeck {
     // Открытый в превью ролик снова готовим к показу
     if (this.openVideo) this.screen.load(this.openVideo, this.sound)
     else this.screen.clear()
+  }
+
+  /** Что справочная YouTube знает о ролике */
+  lookupOf(videoId: string | undefined): LookupResult {
+    return this.lookup && this.lookup.videoId === videoId ? this.lookup.result : 'unknown'
   }
 
   /** Что нужно, чтобы вернуть ролик после перезагрузки пульта; null — нечего */

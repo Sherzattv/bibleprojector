@@ -103,8 +103,10 @@ export class PlayerSlot {
   accept(status: PlayerStatus, sentPlay: boolean = this.plan?.play ?? false): boolean {
     if (!this.plan || status.session !== this.plan.session || status.asked !== sentPlay) return false
     this.setStatus(status)
-    // Нажали на самом плеере: план должен говорить то же, что видно
-    if (status.phase === 'paused' && status.asked) this.plan = { ...this.plan, play: false }
+    // Доиграл или нажали на самом плеере: план должен говорить то же, что
+    // видно. Иначе перемотка кончившегося ролика сама бы его запустила
+    if (status.phase === 'ended' && status.asked) this.plan = { ...this.plan, play: false }
+    else if (status.phase === 'paused' && status.asked) this.plan = { ...this.plan, play: false }
     else if (status.phase === 'playing' && !status.asked) this.plan = { ...this.plan, play: true }
     return true
   }

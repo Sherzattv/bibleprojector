@@ -161,6 +161,29 @@ describe('видео на экран', () => {
     videoDeck.onEnded = null
   })
 
+  it('перемотка кончившегося ролика его не запускает', () => {
+    play()
+    answer(videoDeck.screen, 'ended', { time: 100 })
+    commands.player({ type: 'seek', to: 40 })
+    answer(videoDeck.screen, 'ready', { time: 40 })
+    expect(onScreen()).toBe('empty')
+    commands.player({ type: 'play' })
+    expect(onScreen()).toBe('video')
+  })
+
+  it('интернет вернулся: превью проверяется заново, эфир сам не запускается', () => {
+    commands.openVideo(CLIP, 'video')
+    answer(videoDeck.preview, 'error', { error: -1 })
+    const failed = videoDeck.preview.plan!.session
+    videoDeck.recover()
+    expect(videoDeck.preview.plan!.session).not.toBe(failed)
+    play()
+    answer(videoDeck.screen, 'error', { error: -2 })
+    const onAir = videoDeck.screen.plan!.session
+    videoDeck.recover()
+    expect(videoDeck.screen.plan!.session).toBe(onAir)
+  })
+
   it('следующий GO отдаёт экран слайду и убирает ролик', () => {
     play()
     commands.openSong(1)

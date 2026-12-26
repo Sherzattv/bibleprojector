@@ -32,7 +32,7 @@
             source.mode === 'music'
               ? videoDeck.desk.holds(source) ? videoDeck.desk.status : null
               : videoDeck.preview.status,
-          lookup: videoDeck.lookup?.videoId === source.videoId ? videoDeck.lookup.result : 'unknown',
+          lookup: videoDeck.lookupOf(source.videoId),
         })
       : [],
   )

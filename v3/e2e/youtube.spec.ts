@@ -221,6 +221,7 @@ test('blackout и заставка убирают плеер и возвраща
 
 for (const [name, id, message] of [
   ['100: удалён', VIDEO.removed, /Ролик удалён или закрыт автором/],
+  ['150: на самом деле удалён', VIDEO.gone150, /Ролик удалён или закрыт автором/],
   ['101: встраивать нельзя', VIDEO.noEmbed101, /только на самом YouTube/],
   ['150: встраивать нельзя', VIDEO.noEmbed150, /только на самом YouTube/],
 ] as const) {
@@ -356,6 +357,31 @@ test('без интернета: предупреждает заранее, пе
   yt.down = false
   await pasteLink(page, VIDEO.ok)
   await expect(checks(page)).toContainText('YouTube открыл ролик без ошибок')
+})
+
+test('офлайн-запуск как раньше, даже если первым в порядке стоит ролик', async ({ page, context }) => {
+  await pasteLink(page, VIDEO.ok)
+  await expect(page.getByText('Свидетельство Анны').first()).toBeVisible()
+  await add(page)
+  // Оболочка и базы уже в кэше — ждём, пока Service Worker возьмёт страницу
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
+  await context.setOffline(true)
+  yt.down = true
+
+  await page.reload()
+  await ready(page)
+  await expect(setlist(page).getByRole('button', { name: /Свидетельство Анны/ }).first()).toBeVisible()
+  await expect(checks(page)).toContainText(/Нет интернета: ролик не заиграет/)
+  await openVerse(page)
+  await page.keyboard.press('Space')
+  await expect(live(page)).toContainText('Ибо так возлюбил Бог мир')
+
+  // Интернет вернулся — ролик проверяется сам, без перезагрузки
+  await setlist(page).getByRole('button', { name: /Свидетельство Анны/ }).first().click()
+  yt.down = false
+  await context.setOffline(false)
+  await expect(checks(page)).toContainText('YouTube открыл ролик без ошибок', { timeout: 15_000 })
 })
 
 test('YouTube закрыт в сети: пульт говорит об этом и даёт повторить', async ({ page }) => {
