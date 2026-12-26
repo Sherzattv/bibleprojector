@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-26
+
 ### Added
 - **Управление с телефона.** На телевизоре или компьютере открывают
   `bibleprojector.kz/tv`, телефон наводят на QR-код — и он становится пультом:
