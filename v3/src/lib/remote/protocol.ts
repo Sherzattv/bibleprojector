@@ -57,11 +57,21 @@ export const isCode = (v: unknown): v is string => typeof v === 'string' && CODE
 export const PHONE_PATH = '/p/'
 
 /**
+ * Адрес сайта для ссылки. На телевизоре адрес набирают без https, а телефону
+ * нужна защищённая страница: без неё нет ни блокировки сна, ни «поделиться».
+ * Локальную сеть (проверка с настоящим телефоном) не трогаем.
+ */
+export function publicOrigin(origin: string): string {
+  const local = /^http:\/\/(localhost|[\d.]+|\[.*\]|[^/:]+\.local)(:\d+)?$/.test(origin)
+  return local ? origin : origin.replace(/^http:/, 'https:')
+}
+
+/**
  * Комната и код едут после «#»: эту часть адреса браузер не отправляет на
  * сервер, поэтому она не оседает в журналах и превью мессенджеров
  */
 export function pairingUrl(origin: string, room: string, code: string): string {
-  return `${origin}${PHONE_PATH}#${room}${code}`
+  return `${publicOrigin(origin)}${PHONE_PATH}#${room}${code}`
 }
 
 export function parsePairing(hash: string): { room: string; code: string | null } | null {

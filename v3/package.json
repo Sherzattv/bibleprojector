@@ -12,9 +12,10 @@
     "build:demo": "node scripts/convert-data.mjs && vite build --mode demo --outDir dist-demo",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm run data && npm run build && playwright test",
+    "test:e2e": "npm run data && npm run build && npm run build:dist && playwright test",
     "build:app": "vite build --base /app/ --outDir ../dist/app --emptyOutDir",
-    "build:remote": "node scripts/build-remote.mjs"
+    "build:remote": "node scripts/build-remote.mjs",
+    "build:dist": "npm run build:app && npm run build:remote && node -e \"require('fs').cpSync('../site','../dist',{recursive:true})\""
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",
@@ -22,6 +23,7 @@
     "@tsconfig/svelte": "^5.0.8",
     "@types/node": "^24.13.2",
     "jsdom": "^29.1.1",
+    "jsqr": "^1.4.0",
     "svelte": "^5.56.4",
     "svelte-check": "^4.7.1",
     "typescript": "~6.0.2",

@@ -16,7 +16,7 @@ const index: PartsIndex = {
   },
 }
 const files: Record<string, unknown> = {
-  'index.json': index,
+  'parts.json': index,
   'rst-43.json': { BookId: 43, Chapters: [{ ChapterId: 3, Verses: [{ VerseId: 16, Text: 'Ибо' }] }] },
   'ru.json': [
     [1, 'А', '10', null],
@@ -35,7 +35,7 @@ let net: ReturnType<typeof vi.fn<(url: string) => Promise<string>>>
 beforeEach(() => {
   data = new DataStore(createMemoryStore())
   net = vi.fn(async (url: string) => {
-    const name = url.replace('/d/', '')
+    const name = url.replace('/d/', '').replace('parts/', '')
     if (!(name in files)) throw new Error(`HTTP 404: ${name}`)
     return JSON.stringify(files[name])
   })
@@ -67,7 +67,7 @@ describe('базы частями', () => {
     expect(await parts.ensureSong(3)).toBe(true)
     expect(data.songsById.get(3)?.text).toBe('слова')
     expect(data.songsById.get(2)).toEqual({ id: 2, title: 'Б', text: '', alternateTitle: 'Б2' })
-    expect(net.mock.calls.map(([u]) => u)).not.toContain('/d/ru-0.json')
+    expect(net.mock.calls.map(([u]) => u)).not.toContain('/d/parts/ru-0.json')
   })
 
   it('чего нет — честное false, пульт жив', async () => {

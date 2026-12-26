@@ -46,7 +46,7 @@ export class PartsStore {
 
   constructor(
     private data: DataStore,
-    /** Адрес папки parts/, со слэшем на конце */
+    /** Адрес папки с данными, со слэшем на конце */
     private base: string,
     private fetchText: FetchText = createFetchText(),
     private wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -75,7 +75,7 @@ export class PartsStore {
   /** Список частей: без него ничего не открыть, поэтому ошибка уходит наружу */
   async start(): Promise<void> {
     if (this.index) return
-    this.index = (await this.load('index.json')) as PartsIndex
+    this.index = (await this.load('parts.json')) as PartsIndex
     if (this.data.status !== 'ready') this.data.startEmpty()
   }
 
@@ -91,7 +91,7 @@ export class PartsStore {
     this.data.markSongs(lang, 'loading')
     try {
       await this.start()
-      const rows = (await this.load(this.index!.songs[lang].catalog)) as CatalogRow[]
+      const rows = (await this.load(`parts/${this.index!.songs[lang].catalog}`)) as CatalogRow[]
       rows.forEach(([id], i) => this.place.set(id, i))
       this.data.putSongCatalog(lang, rows.map(catalogSong))
     } catch (e) {
@@ -125,7 +125,7 @@ export class PartsStore {
       if (this.data.bibles[translation]?.Books.some((b) => b.BookId === id)) return true
       const info = this.info(translation, code)
       if (!info) return false
-      this.data.putBook(translation, (await this.load(info.file)) as BookRow)
+      this.data.putBook(translation, (await this.load(`parts/${info.file}`)) as BookRow)
       return true
     } catch (e) {
       console.error(`Книга ${translation} ${code} не загрузилась`, e)
@@ -143,7 +143,7 @@ export class PartsStore {
       if (place === undefined) return false
       const { perPart, parts } = this.index!.songs[lang]
       const name = parts[Math.floor(place / perPart)]
-      this.data.putSongs((await this.load(name)) as SongRow[])
+      this.data.putSongs((await this.load(`parts/${name}`)) as SongRow[])
       return Boolean(this.data.songsById.get(id)?.text)
     } catch (e) {
       console.error(`Песня ${id} не загрузилась`, e)

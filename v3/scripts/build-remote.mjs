@@ -62,7 +62,7 @@ await build({
   base: '/p/',
   plugins: svelteApp,
   worker: { format: 'es' },
-  build: { outDir: join(dist, 'p'), emptyOutDir: true },
+  build: { outDir: join(dist, 'p'), emptyOutDir: true, rolldownOptions: { checks: { pluginTimings: false } } },
 })
 
 // ── Полный экран ──

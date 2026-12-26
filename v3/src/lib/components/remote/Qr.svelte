@@ -13,7 +13,7 @@
 </script>
 
 <div class="bg-white p-4" data-url={text}>
-  <svg viewBox="0 0 {qr.size} {qr.size}" shape-rendering="crispEdges" role="img" aria-label="QR-код для второго телефона" class="block w-full">
+  <svg viewBox="0 0 {qr.size} {qr.size}" shape-rendering="crispEdges" role="img" aria-label="QR-код для телефона" class="block w-full">
     <path d={path} fill="#000" />
   </svg>
 </div>

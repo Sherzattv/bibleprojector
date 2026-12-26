@@ -43,6 +43,8 @@
           }
         case CLOSE.gone:
           return { title: 'Телефон отключён от экрана', text: `Чтобы вернуться: ${SCAN[0].toLowerCase()}${SCAN.slice(1)}` }
+        case CLOSE.noRoom:
+          return { title: 'Сеанс с этим экраном закончился', text: SCAN }
         default:
           return { title: 'Этот код уже не действует', text: SCAN }
       }
@@ -55,6 +57,8 @@
         run: onretry,
       }
     }
+    // Экран уже на связи, едут тексты
+    if (control.phase === 'ready') return { title: 'Загружаю тексты…', text: '', wait: true }
     if (control.trouble === 'limit') {
       return {
         title: 'Связь на сегодня исчерпана',

@@ -119,7 +119,6 @@ function setPanel(next: PanelState, title = '', text = ''): void {
 }
 
 function drawCode(code: string): void {
-  // Камера телефона открывает только https; в локальной сети — как есть
   const url = pairingUrl(location.origin, me.room, code)
   const qr = encode(url, { ecc: 'M', border: 0 })
   let path = ''

@@ -154,7 +154,7 @@
   {#if !full}
     <div class="flex min-h-9 shrink-0 items-center gap-2 px-4 text-xs text-muted" role="status">
       {#if search.waiting || search.failed}
-        <button class="py-2 text-left text-accent-ink" onclick={() => search.loadFull(data.translation)}>
+        <button class="min-h-11 flex-1 text-left text-accent-ink" onclick={() => search.loadFull(data.translation)}>
           {search.failed ? 'Поиск по словам не загрузился. Повторить' : 'Искать и по словам: загрузить 5 МБ'}
         </button>
       {:else}

@@ -10,7 +10,7 @@
   import { setlist } from '../lib/show/setlist.svelte'
   import { show } from '../lib/show/show.svelte'
   import { PhoneActions, type Tab } from './actions.svelte'
-  import { readPairing } from './pairing'
+  import { markBorrowed, readPairing } from './pairing'
   import { PhoneSearch } from './search.svelte'
   import { onKeyboard } from './viewport'
   import AirStrip from './parts/AirStrip.svelte'
@@ -34,7 +34,7 @@
    * раскладка под большой палец: важное внизу, экран зала — полоской сверху.
    */
   const pairing = readPairing(location.hash)
-  const parts = new PartsStore(data, '/app/data/parts/')
+  const parts = new PartsStore(data, '/app/data/')
   const search = new PhoneSearch()
   const actions = new PhoneActions(parts)
 
@@ -46,13 +46,14 @@
           : { role: 'phone', key: pairing.key },
         ensure: actions.ensure,
         air: () => ({ content: currentContent(), settings: projSettings.snapshot() }),
-        onJoin(owner) {
+        onJoin(empty) {
           // Код сработал — в адресе остаётся только комната: ссылку из истории
           // или закладки больше некому перехватить
           history.replaceState(null, '', `${location.pathname}#${pairing.room}`)
-          if (owner) return
-          // Помощник работает с порядком хозяина, а свой, собранный дома,
-          // остаётся в его телефоне нетронутым
+          // Пришли по коду туда, где уже работают: дальше порядок и вид — общие,
+          // а свои, собранные дома, остаются в телефоне нетронутыми
+          if (!pairing.borrowed && (empty || !pairing.code)) return
+          markBorrowed(pairing)
           setlist.reset()
           serviceScreen.resetStore()
           projSettings.reset()

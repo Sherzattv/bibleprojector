@@ -3,7 +3,8 @@
  * в чистый JSON для v3:
  *   public/data/{rst,nrt,ktb,kyb}.json — переводы (gitignored)
  *   public/data/songs{,_kk,_ky}.json — песни по языкам (gitignored)
- *   public/data/parts/ — те же базы частями, для пульта на телефоне (gitignored)
+ *   public/data/parts.json и parts/ — те же базы частями, для пульта на
+ *   телефоне (gitignored)
  *   src/lib/demo-data.json — срез для демо-сборки одним файлом (gitignored)
  * Данные проходят чистку (дубли VerseId, пустые стихи) и валидацию.
  */
@@ -96,7 +97,7 @@ const parts = buildParts(full, songsByLang)
 for (const [name, content] of Object.entries(parts.files)) {
   writeFileSync(join(partsDir, name), content)
 }
-writeFileSync(join(partsDir, 'index.json'), JSON.stringify(parts.index))
+writeFileSync(join(outDir, 'parts.json'), JSON.stringify(parts.index))
 console.log(`Части для телефона: ${Object.keys(parts.files).length} файлов`)
 
 // Демо-срез: Иоанна + Псалтирь в каждом переводе, первые 300 русских песен

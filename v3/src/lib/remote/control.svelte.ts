@@ -41,8 +41,8 @@ export interface ControlOptions {
   ensure: EnsureSource
   /** Содержимое и настройки экрана прямо сейчас */
   air: () => { content: unknown; settings: unknown }
-  /** Вошли: первый раз хозяином или гостем — до того, как придёт состояние */
-  onJoin?: (owner: boolean) => void
+  /** Вошли; empty — в комнате ещё ничего нет. Зовём до того, как принять состояние */
+  onJoin?: (empty: boolean) => void
   create?: RoomSocketOptions['create']
   health?: RoomSocketOptions['health']
 }
@@ -240,7 +240,7 @@ export class RemoteControl {
     this.seen = m.seen as number
     const empty = !normalizeSession(m.session)
     if (!this.entered) {
-      this.o.onJoin?.(this.owner)
+      this.o.onJoin?.(empty)
       this.fresh = empty
     }
     this.entered = true

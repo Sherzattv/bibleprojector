@@ -3,7 +3,7 @@
   import { pairingUrl } from '../../lib/remote/protocol'
   import type { RemoteControl } from '../../lib/remote/control.svelte'
   import { ui } from '../../lib/ui/notices.svelte'
-  import Qr from './Qr.svelte'
+  import Qr from '../../lib/components/remote/Qr.svelte'
 
   /** Кто подключён к экрану, код для помощника и отключение */
   interface Props {

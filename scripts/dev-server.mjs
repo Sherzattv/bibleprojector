@@ -162,18 +162,21 @@ export async function startDevServer({ port, name, ip = '127.0.0.1', onLog = () 
   child.stdout.on('data', take);
   child.stderr.on('data', take);
 
-  const stop = () => {
+  const kill = (signal) => {
     try {
-      process.kill(-child.pid, 'SIGTERM');
+      process.kill(-child.pid, signal);
     } catch {
       /* уже мёртв */
     }
   };
-  process.on('exit', stop);
+  // workerd на SIGTERM отвечает не всегда, а оставшись, держит порт: следующий
+  // прогон молча попал бы в полумёртвый сервер. На выходе добиваем наверняка.
+  const stop = () => kill('SIGTERM');
+  process.on('exit', () => kill('SIGKILL'));
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {
       stop();
-      process.exit(130);
+      setTimeout(() => process.exit(130), 1000);
     });
   }
 

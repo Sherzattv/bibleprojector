@@ -10,6 +10,7 @@ import {
   newKey,
   newRoomId,
   pairingUrl,
+  publicOrigin,
   parseCredentials,
   parseMessage,
   parsePairing,
@@ -38,6 +39,13 @@ describe('ссылка из QR-кода', () => {
 
   it('помещается в небольшой QR: 62 байта — предел версии 4 с запасом M', () => {
     expect(pairingUrl('https://bibleprojector.kz', newRoomId(), newCode()).length).toBeLessThanOrEqual(62)
+  })
+
+  it('с http-страницы телевизора телефон попадает на https, в локальной сети — как есть', () => {
+    expect(publicOrigin('http://bibleprojector.kz')).toBe('https://bibleprojector.kz')
+    expect(publicOrigin('https://bibleprojector.kz')).toBe('https://bibleprojector.kz')
+    expect(publicOrigin('http://192.168.1.5:8791')).toBe('http://192.168.1.5:8791')
+    expect(publicOrigin('http://localhost:5173')).toBe('http://localhost:5173')
   })
 
   it('без кода — возврат в знакомую комнату; мусор — не ссылка', () => {

@@ -193,7 +193,8 @@ export class RoomSocket {
     const health = this.o.health ?? defaultHealth
     health().then(
       (status) => {
-        if (!this.stopped && (status === 429 || status >= 500)) report('limit')
+        if (this.stopped || status === 200) return
+        report(status === 429 || status >= 500 ? 'limit' : 'network')
       },
       () => {
         if (!this.stopped) report('network')
