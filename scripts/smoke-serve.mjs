@@ -17,19 +17,11 @@
  * Порт: SMOKE_PORT (по умолчанию 8790 — 8788 занят ручным preview).
  */
 
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join, resolve } from 'node:path';
+import { startDevServer } from './dev-server.mjs';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT || 8790);
 const BASE = `http://127.0.0.1:${PORT}`;
 
-// Старт wrangler dev тянет за собой скачивание/запуск workerd, на холодной
-// CI-машине это заметно дольше локального запуска.
-const READY_TIMEOUT_MS = 120_000;
-const READY_POLL_MS = 250;
 const REQUEST_TIMEOUT_MS = 20_000;
 
 // Маркеры выбраны так, чтобы отличать лендинг от приложения по телу ответа.
@@ -94,162 +86,16 @@ async function expect({ path, status, type, contains = [], notContains = [], why
   else pass(name, res.type.split(';')[0]);
 }
 
-/** Убирает //- и /* *\/-комментарии, не трогая их внутри строковых литералов. */
-function stripJsoncComments(input) {
-  let out = '';
-  let inString = false;
-  let inLine = false;
-  let inBlock = false;
-  let escaped = false;
-  for (let i = 0; i < input.length; i++) {
-    const c = input[i];
-    const n = input[i + 1];
-    if (inLine) {
-      if (c === '\n') {
-        inLine = false;
-        out += c;
-      }
-      continue;
-    }
-    if (inBlock) {
-      if (c === '*' && n === '/') {
-        inBlock = false;
-        i++;
-      }
-      continue;
-    }
-    if (inString) {
-      out += c;
-      if (escaped) escaped = false;
-      else if (c === '\\') escaped = true;
-      else if (c === '"') inString = false;
-      continue;
-    }
-    if (c === '"') {
-      inString = true;
-      out += c;
-      continue;
-    }
-    if (c === '/' && n === '/') {
-      inLine = true;
-      i++;
-      continue;
-    }
-    if (c === '/' && n === '*') {
-      inBlock = true;
-      i++;
-      continue;
-    }
-    out += c;
-  }
-  return out;
-}
-
-/**
- * Готовит конфиг для dev-сервера на основе настоящего wrangler.jsonc.
- *
- * Единственное отличие от боевого конфига — выброшенная секция "build":
- * `wrangler dev` выполняет build.command сам, а там `npm run build`, который
- * сносит dist/, делает `npm ci --prefix v3` и пересобирает приложение. В CI
- * сборка уже прошла шагом раньше, повторять её незачем (плюс watcher wrangler
- * перезапускал бы её на каждое изменение файлов). Секция "assets" —
- * html_handling и not_found_handling, ради которых всё и затевалось —
- * копируется как есть, поэтому тестируется именно боевая конфигурация.
- *
- * .wrangler/smoke.config.json перезаписывается на каждом запуске. Руками его
- * переиспользовать не стоит: `wrangler dev -c .wrangler/smoke.config.json`
- * поднимет конфиг от прошлого прогона (например, от намеренно сломанного при
- * проверке самого теста) и покажет поведение, которого в wrangler.jsonc нет.
- */
-function writeDevConfig() {
-  const src = join(ROOT, 'wrangler.jsonc');
-  const cfg = JSON.parse(stripJsoncComments(readFileSync(src, 'utf8')));
-  delete cfg.build;
-  delete cfg.$schema; // путь относительный, а конфиг переезжает в .wrangler/
-  // Конфиг лежит не в корне, поэтому "./dist" разворачиваем в абсолютный путь.
-  if (cfg.assets?.directory) cfg.assets.directory = resolve(ROOT, cfg.assets.directory);
-  const dest = join(ROOT, '.wrangler', 'smoke.config.json');
-  mkdirSync(dirname(dest), { recursive: true });
-  writeFileSync(dest, JSON.stringify(cfg, null, 2));
-  return { dest, assets: cfg.assets };
-}
-
-async function waitForServer(child) {
-  const deadline = Date.now() + READY_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`wrangler dev завершился с кодом ${child.exitCode} ещё до готовности порта`);
-    }
-    try {
-      // Сам код ответа не важен: важно, что порт принимает соединения.
-      await fetch(BASE + '/', { signal: AbortSignal.timeout(2_000) });
-      return;
-    } catch {
-      await new Promise((r) => setTimeout(r, READY_POLL_MS));
-    }
-  }
-  throw new Error(`порт ${PORT} не ответил за ${READY_TIMEOUT_MS / 1000} с`);
-}
-
 async function main() {
-  if (!existsSync(join(ROOT, 'dist', 'index.html'))) {
-    console.error('dist/index.html не найден — сначала выполните `npm run build`.');
-    process.exit(1);
-  }
-
-  const { dest: configPath, assets } = writeDevConfig();
-  console.log(`Конфиг раздачи под тестом: ${JSON.stringify(assets, null, 2)}`);
-
-  const log = [];
-  const child = spawn(
-    'npx',
-    [
-      'wrangler',
-      'dev',
-      '--config',
-      configPath,
-      '--ip',
-      '127.0.0.1',
-      '--port',
-      String(PORT),
-      // Никаких обращений к аккаунту Cloudflare: тест должен идти на форке и без секретов.
-      '--local',
-      '--show-interactive-dev-session=false',
-    ],
-    {
-      cwd: ROOT,
-      // Своя группа процессов: wrangler порождает workerd, и убивать надо всё
-      // дерево, иначе порт остаётся занятым и следующий прогон падает.
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' },
-    },
-  );
-  child.stdout.on('data', (b) => log.push(b.toString()));
-  child.stderr.on('data', (b) => log.push(b.toString()));
-
-  const stop = () => {
-    try {
-      process.kill(-child.pid, 'SIGTERM');
-    } catch {
-      /* уже мёртв */
-    }
-  };
-  process.on('exit', stop);
-  process.on('SIGINT', () => {
-    stop();
-    process.exit(130);
-  });
-
+  let server;
   try {
-    await waitForServer(child);
+    server = await startDevServer({ port: PORT, name: 'smoke' });
   } catch (err) {
     console.error(`Не удалось поднять wrangler dev: ${err.message}`);
-    console.error('--- вывод wrangler ---');
-    console.error(log.join('').slice(-4000));
-    stop();
     process.exit(1);
   }
+  const { stop } = server;
+  console.log(`Конфиг раздачи под тестом: ${JSON.stringify(server.assets, null, 2)}`);
 
   console.log(`\nДымовой тест раздачи на ${BASE}\n`);
 

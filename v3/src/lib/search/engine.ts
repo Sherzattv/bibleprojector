@@ -64,9 +64,14 @@ function pickByLang(ranked: SongRow[], limit: number, lang: SongLang): SongRow[]
   return [...own, ...other]
 }
 
-/** Изолированный поисковый инстанс по песням (fuzzy/префикс, номер — первым) */
-export function createSongSearch(songs: SongRow[]): SongSearch {
-  const index = new MiniSearch<SongRow>({
+/**
+ * Сколько документов индексировать за раз, когда индекс строится не спеша:
+ * между порциями воркер успевает ответить на запрос по уже готовому индексу
+ */
+const ASYNC_CHUNK = 60
+
+function newSongIndex(): MiniSearch<SongRow> {
+  return new MiniSearch<SongRow>({
     fields: ['title', 'alternateTitle', 'songNumber', 'text'],
     storeFields: ['title', 'songNumber'],
     ...miniOptions,
@@ -75,7 +80,23 @@ export function createSongSearch(songs: SongRow[]): SongSearch {
       boost: { title: 4, alternateTitle: 3, songNumber: 5, text: 1 },
     },
   })
+}
+
+/** Изолированный поисковый инстанс по песням (fuzzy/префикс, номер — первым) */
+export function createSongSearch(songs: SongRow[]): SongSearch {
+  const index = newSongIndex()
   index.addAll(songs)
+  return songSearchOver(index, songs)
+}
+
+/** То же порциями — для телефона, где индексация занимает секунды */
+export async function createSongSearchAsync(songs: SongRow[]): Promise<SongSearch> {
+  const index = newSongIndex()
+  await index.addAllAsync(songs, { chunkSize: ASYNC_CHUNK })
+  return songSearchOver(index, songs)
+}
+
+function songSearchOver(index: MiniSearch<SongRow>, songs: SongRow[]): SongSearch {
   const byId = new Map(songs.map((s) => [s.id, s]))
 
   /**
@@ -135,6 +156,8 @@ export function createSongSearch(songs: SongRow[]): SongSearch {
 
 export interface VerseSearch {
   build(translation: string, db: BibleDb): void
+  /** То же порциями: пока индекс строится, воркер отвечает на запросы */
+  buildAsync(translation: string, db: BibleDb): Promise<void>
   has(translation: string): boolean
   search(query: string, translation: string, limit?: number): VerseHit[]
 }
@@ -144,38 +167,50 @@ export function createVerseSearch(): VerseSearch {
   const indexes = new Map<string, MiniSearch<VerseHit>>()
   const docsByTranslation = new Map<string, Map<string, VerseHit>>()
 
+  const newVerseIndex = () => new MiniSearch<VerseHit>({ fields: ['text'], ...miniOptions })
+
+  /** Стихи перевода по id — их же отдаёт поиск */
+  function collect(translation: string, db: BibleDb): Map<string, VerseHit> {
+    const docs = new Map<string, VerseHit>()
+    for (const book of db.Books) {
+      const code = codeForBookId(translation, book.BookId)
+      const title = code ? bookTitleIn(code, translation) : `Книга ${book.BookId}`
+      for (const chapter of book.Chapters) {
+        for (const verse of chapter.Verses) {
+          const id = `${book.BookId}:${chapter.ChapterId}:${verse.VerseId}`
+          // В исходных данных встречаются задвоенные VerseId (напр. Пс 12:6 в РСТ)
+          if (docs.has(id)) continue
+          const doc: VerseHit = {
+            id,
+            ref: `${title} ${chapter.ChapterId}:${verse.VerseId}`,
+            text: stripMarkup(verse.Text),
+            canonicalCode: code ?? '',
+            bookId: book.BookId,
+            chapter: chapter.ChapterId,
+            verse: verse.VerseId,
+          }
+          docs.set(doc.id, doc)
+        }
+      }
+    }
+    return docs
+  }
+
   return {
     build(translation, db) {
       if (indexes.has(translation)) return
-      const index = new MiniSearch<VerseHit>({
-        fields: ['text'],
-        ...miniOptions,
-      })
-      const docs = new Map<string, VerseHit>()
-      const all: VerseHit[] = []
-      for (const book of db.Books) {
-        const code = codeForBookId(translation, book.BookId)
-        const title = code ? bookTitleIn(code, translation) : `Книга ${book.BookId}`
-        for (const chapter of book.Chapters) {
-          for (const verse of chapter.Verses) {
-            const id = `${book.BookId}:${chapter.ChapterId}:${verse.VerseId}`
-            // В исходных данных встречаются задвоенные VerseId (напр. Пс 12:6 в РСТ)
-            if (docs.has(id)) continue
-            const doc: VerseHit = {
-              id,
-              ref: `${title} ${chapter.ChapterId}:${verse.VerseId}`,
-              text: stripMarkup(verse.Text),
-              canonicalCode: code ?? '',
-              bookId: book.BookId,
-              chapter: chapter.ChapterId,
-              verse: verse.VerseId,
-            }
-            docs.set(doc.id, doc)
-            all.push(doc)
-          }
-        }
-      }
-      index.addAll(all)
+      const index = newVerseIndex()
+      const docs = collect(translation, db)
+      index.addAll([...docs.values()])
+      indexes.set(translation, index)
+      docsByTranslation.set(translation, docs)
+    },
+
+    async buildAsync(translation, db) {
+      if (indexes.has(translation)) return
+      const index = newVerseIndex()
+      const docs = collect(translation, db)
+      await index.addAllAsync([...docs.values()], { chunkSize: ASYNC_CHUNK * 4 })
       indexes.set(translation, index)
       docsByTranslation.set(translation, docs)
     },
