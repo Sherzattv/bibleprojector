@@ -1,0 +1,87 @@
+@import '../app.css';
+@source './';
+/* Общие с пультом на компьютере: QR-код и короткий код */
+@source '../lib/components/remote';
+
+/* Телефон держат в руке и на ходу: кегль крупнее, чем в пульте на компьютере.
+   Цвета и роли цветов те же — см. lib/DESIGN.md, раздел «Пульт на телефоне». */
+@theme {
+  --text-2xs: 12px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 13px;
+  --text-xs--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 23px;
+  --text-lg: 18px;
+  --text-lg--line-height: 24px;
+  --text-xl: 21px;
+  --text-xl--line-height: 27px;
+  --color-live-ink: #ff7b80;
+  --color-accent-ink: #8fb0f8;
+  --color-go-deep: #26814f;
+}
+
+/* Маленький телефон или открытые панели браузера: слайдам нужно место */
+@custom-variant short (@media (max-height: 600px));
+
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  /* Лист под пальцем не тянет за собой всю страницу и не обновляет её */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Рамку в фокусе даёт само поле, вторая внутри лишняя */
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
+button:disabled {
+  opacity: 0.4;
+}
+
+/* Высоту и сдвиг ставит viewport.ts: на iPhone клавиатура ложится поверх
+   страницы, и без этого закрыла бы строку поиска */
+.phone {
+  position: fixed;
+  top: var(--phone-top, 0px);
+  right: 0;
+  left: 0;
+  height: var(--phone-height, 100dvh);
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.safe-top {
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+@media (max-height: 600px) {
+  .safe-top {
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+}
+.safe-bottom {
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+}
+
+.scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll::-webkit-scrollbar {
+  display: none;
+}

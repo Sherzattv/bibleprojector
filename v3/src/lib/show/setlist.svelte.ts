@@ -151,6 +151,13 @@ export class SetlistState {
     this.persist()
   }
 
+  /** Принять порядок от другого пульта того же экрана */
+  restore(items: SetlistEntry[], currentIdx: number) {
+    this.items = items
+    this.currentIdx = currentIdx < items.length ? currentIdx : -1
+    this.persist()
+  }
+
   exportJson(pretty = true): string {
     return JSON.stringify({ version: 1, items: this.items }, null, pretty ? 2 : 0)
   }

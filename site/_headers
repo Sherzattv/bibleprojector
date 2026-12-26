@@ -1,0 +1,9 @@
+# Правила Cloudflare для заголовков ответа. Файл не раздаётся сам.
+# Имя этих файлов содержит хэш содержимого: изменились данные — изменилось имя.
+# Телефон берёт их из своего кэша, не спрашивая сеть.
+/app/data/parts/*
+  Cache-Control: public, max-age=31536000, immutable
+/p/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/tv/full-*
+  Cache-Control: public, max-age=31536000, immutable

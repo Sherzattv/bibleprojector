@@ -62,7 +62,18 @@ export class ProjSettingsStore {
   }
 
   private load() {
-    const s = normalizeProjectionSettings(readJson(this.store, KEY))
+    this.assign(readJson(this.store, KEY))
+    this.favorites = normalizeFavorites(readJson(this.store, FAVORITES_KEY))
+  }
+
+  /** Принять настройки от другого пульта того же экрана */
+  restore(raw: unknown) {
+    this.assign(raw)
+    this.persist()
+  }
+
+  private assign(raw: unknown) {
+    const s = normalizeProjectionSettings(raw)
     this.fontScale = s.fontScale
     this.showReference = s.showReference
     this.textShadow = s.textShadow
@@ -75,7 +86,6 @@ export class ProjSettingsStore {
     this.layout = s.layout
     this.chroma = s.chroma
     this.background = s.background
-    this.favorites = normalizeFavorites(readJson(this.store, FAVORITES_KEY))
   }
 
   private persist() {

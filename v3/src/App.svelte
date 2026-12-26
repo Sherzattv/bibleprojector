@@ -1,6 +1,8 @@
 <script lang="ts">
   import { MonitorPlay, PanelRight, Library as LibraryIcon } from '@lucide/svelte'
   import Omnibox from './lib/components/header/Omnibox.svelte'
+  import PhoneHint from './lib/components/header/PhoneHint.svelte'
+  import PhoneButton from './lib/components/header/PhoneButton.svelte'
   import ProjectorControls from './lib/components/header/ProjectorControls.svelte'
   import BackgroundPanel from './lib/components/header/BackgroundPanel.svelte'
   import ProjectionSettingsPanel from './lib/components/header/ProjectionSettingsPanel.svelte'
@@ -132,6 +134,8 @@
 
       <ProjectorControls />
 
+      <PhoneButton />
+
       <BackgroundPanel />
 
       <ProjectionSettingsPanel />
@@ -222,4 +226,5 @@
   {/if}
 
   <NoticeToast />
+  <PhoneHint />
 </div>
