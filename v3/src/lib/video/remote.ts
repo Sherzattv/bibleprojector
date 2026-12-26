@@ -24,13 +24,31 @@ export type RemoteCommand =
   /** Песню вывели на экран: пора включить её музыку, если она связана */
   | { type: 'first-slide' }
 
+/** Один и тот же ролик бывает и видео в зале, и музыкой в пульте */
+export interface Target {
+  videoId: string
+  role: PlayerSnapshot['role']
+}
+
 export interface Ask {
   id: string
   /** Когда нажали; по сети едет по часам сервера */
   at: number
-  /** О каком ролике речь: сменился — просьба уже ни о чём. null — не о ролике */
-  target: string | null
+  /**
+   * О каком ролике речь: сменился — просьба уже ни о чём. null — не о ролике:
+   * громкость и «без звука» у пульта общие
+   */
+  target: Target | null
   command: RemoteCommand
+}
+
+/** Громкость у пульта одна на все ролики */
+export function isSound(command: RemoteCommand): boolean {
+  return command.type === 'volume' || command.type === 'mute'
+}
+
+export function sameTarget(a: Target | null, b: Target | null): boolean {
+  return a !== null && b !== null && a.videoId === b.videoId && a.role === b.role
 }
 
 /** Плеер глазами телефона. at — момент, когда ролик был на месте time */
@@ -133,14 +151,19 @@ const record = (v: unknown): Record<string, unknown> =>
 const text = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, TEXT_MAX) : null)
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+function normalizeTarget(value: unknown): Target | null {
+  const { videoId, role } = record(value)
+  if (typeof videoId !== 'string' || (role !== 'screen' && role !== 'desk')) return null
+  return { videoId: videoId.slice(0, 20), role }
+}
+
 function normalizeAsk(value: unknown): Ask | null {
   const r = record(value)
   if (typeof r.id !== 'string' || !num(r.at)) return null
   const { type } = record(r.command)
   const command: RemoteCommand | null =
     type === 'show' || type === 'first-slide' ? { type } : normalizePlayerCommand(r.command)
-  const target = typeof r.target === 'string' ? r.target.slice(0, 20) : null
-  return command && { id: r.id.slice(0, 40), at: r.at, target, command }
+  return command && { id: r.id.slice(0, 40), at: r.at, target: normalizeTarget(r.target), command }
 }
 
 function normalizePlayer(value: unknown): RemotePlayer | null {

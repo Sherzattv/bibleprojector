@@ -27,6 +27,7 @@ import {
   type Ask,
   type RemoteCommand,
   type RemotePlayer,
+  type Target,
   type VideoReport,
 } from './remote'
 import { PlayerSlot, type Sound } from './slot.svelte'
@@ -388,7 +389,7 @@ export class VideoDeck {
    * Телефон просит компьютер о ролике target. false — просить некого,
    * просьба не ушла
    */
-  ask(command: RemoteCommand, target: string | null, onSilence?: () => void): boolean {
+  ask(command: RemoteCommand, target: Target | null, onSilence?: () => void): boolean {
     if (!this.viewer || !this.reachable) return false
     const now = Date.now()
     const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -412,6 +413,16 @@ export class VideoDeck {
     this.waiting = null
     if (this.waitTimer) clearTimeout(this.waitTimer)
     this.waitTimer = null
+  }
+
+  /** Ролик, которым управляют кнопки: у телефона — тот, что он видит */
+  get target(): Target | null {
+    if (this.viewer) {
+      return this.remotePlayer && { videoId: this.remotePlayer.videoId, role: this.remotePlayer.role }
+    }
+    const role = this.activeRole
+    const ref = this.active?.ref
+    return role && ref ? { videoId: ref.videoId, role } : null
   }
 
   /** Телефон прислал пункт под запасным именем, а настоящее здесь уже знают */

@@ -369,7 +369,7 @@ describe('телефон и компьютер одновременно', () => 
       false,
     )
   let n = 0
-  const ask = (command: object, target = CLIP.videoId) => ({
+  const ask = (command: object, target: object | null = { videoId: CLIP.videoId, role: 'screen' }) => ({
     ...saved().session.video,
     asks: [{ id: `ask${++n}`, at: Date.now() + SKEW, target, command }],
   })
@@ -422,14 +422,48 @@ describe('телефон и компьютер одновременно', () => 
   })
 
   it('просьба о ролике, который уже сменился, ни на что не влияет', async () => {
-    for (const type of ['pause', 'stop']) {
-      sync({ video: ask({ type }, 'bbbbbbbbbbb') })
-      await settle()
-      expect(videoDeck.airVideo).toBe('shown')
+    const wrong = (video: any) => ({ ...video, player: { ...video.player, phase: 'paused' } })
+    const others = [
+      { videoId: 'bbbbbbbbbbb', role: 'screen' },
+      // Тот же ролик, но телефон видел его музыкой в пульте
+      { videoId: CLIP.videoId, role: 'desk' },
+      // Вкладка телефона прежней версии: о чём просьба, неизвестно
+      null,
+    ]
+    for (const target of others) {
+      for (const command of [{ type: 'pause' }, { type: 'toggle' }, { type: 'skip', by: 10 }, { type: 'stop' }]) {
+        sync({ video: wrong(ask(command, target)) })
+        await settle()
+        expect(videoDeck.airVideo).toBe('shown')
+        expect(videoDeck.screen.plan!.seek).toBeNull()
+        // Телефон уже нарисовал у себя паузу — доклад возвращает ему правду
+        expect(saved().session.video).toMatchObject({ asks: [], player: { phase: 'playing' } })
+      }
     }
+    // Громкость общая — ей всё равно, какой ролик
+    sync({ video: ask({ type: 'volume', value: 25 }, null) })
+    await settle()
+    expect(videoDeck.volume).toBe(25)
     sync({ video: ask({ type: 'stop' }) })
     await settle()
     expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('«Показать», когда на компьютере уже открыли другой ролик: отказ, в зале прежнее', async () => {
+    const other = { videoId: 'bbbbbbbbbbb', start: 0, title: 'Другой' }
+    commands.player({ type: 'stop' })
+    commands.openVideo(other, 'video')
+    await settle()
+    for (const target of [{ videoId: CLIP.videoId, role: 'screen' }, { videoId: other.videoId, role: 'desk' }]) {
+      sync({ video: ask({ type: 'show' }, target) })
+      await settle()
+      expect(videoDeck.onAir).toBe(false)
+      expect(saved().session.video.reply.text).toMatch(/уже открыто другое/)
+    }
+    sync({ video: ask({ type: 'show' }, { videoId: other.videoId, role: 'screen' }) })
+    await settle()
+    expect(videoDeck.screen.ref).toEqual(other)
+    expect(videoDeck.onAir).toBe(true)
   })
 
   it('телефон прислал пункт без названия, а здесь оно известно — в комнату уходит настоящее', async () => {

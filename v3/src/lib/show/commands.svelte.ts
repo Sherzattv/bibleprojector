@@ -13,7 +13,7 @@ import { songLangInfo, songLangOf } from '../songs/languages'
 import { resolveSong } from '../songs/resolve'
 import { videoDeck } from '../video/deck.svelte'
 import { videoLibrary } from '../video/library.svelte'
-import type { Ask } from '../video/remote'
+import { isSound, sameTarget, type Ask, type Target } from '../video/remote'
 import { isFatalError, playerErrorText, viewerText } from '../video/messages'
 import {
   PLAYER_ERROR,
@@ -113,8 +113,14 @@ export function openVideoObstacle(): string | null {
 function askToShow(mode: VideoMode): string | null {
   if (!videoDeck.atComputer) return viewerText(false, mode)
   const silent = 'Компьютер не ответил. Проверьте, открыт ли на нём пульт, и нажмите ещё раз.'
-  const target = show.source?.kind === 'video' ? show.source.videoId : null
-  return videoDeck.ask({ type: 'show' }, target, () => ui.notify(silent)) ? null : silent
+  return videoDeck.ask({ type: 'show' }, openTarget(), () => ui.notify(silent)) ? null : silent
+}
+
+/** Открытый ролик: видео пойдёт на экран, музыка — в плеер пульта */
+function openTarget(): Target | null {
+  const source = show.source
+  if (source?.kind !== 'video') return null
+  return { videoId: source.videoId, role: source.mode === 'music' ? 'desk' : 'screen' }
 }
 
 /** Компьютер выполняет просьбы телефона — каждую один раз и только свежие */
@@ -124,14 +130,14 @@ export function performAsks(asks: readonly Ask[]): void {
     if (command.type === 'show') videoDeck.answerAsk(id, showOpenVideo(target))
     else if (command.type === 'first-slide') startLinkedMusic()
     // Пока просьба ехала, ролик мог смениться: «Стоп» был не этому
-    else if (target === videoDeck.active?.ref?.videoId) commands.player(command)
+    else if (isSound(command) || sameTarget(target, videoDeck.target)) commands.player(command)
   }
 }
 
 /** «Показать» с телефона: уже идущий ролик не останавливает, чёрный экран снимает */
-function showOpenVideo(target: string | null): string | null {
+function showOpenVideo(target: Target | null): string | null {
   const source = show.source
-  if (source?.kind !== 'video' || source.videoId !== target) return 'На компьютере уже открыто другое. Откройте ролик ещё раз.'
+  if (source?.kind !== 'video' || !sameTarget(target, openTarget())) return 'На компьютере уже открыто другое. Откройте ролик ещё раз.'
   if (show.blackout) show.toggleBlackout()
   const slot = source.mode === 'music' ? videoDeck.desk : videoDeck.screen
   const mine = source.mode === 'music' ? slot.holds(source) : show.videoOnAir
@@ -263,7 +269,7 @@ export const commands = {
   /** Команда плееру — от кнопок, клавиш или другого пульта */
   player(command: PlayerCommand): void {
     if (videoDeck.viewer) {
-      if (!videoDeck.ask(command, videoDeck.remotePlayer?.videoId ?? null)) ui.notify('Нет связи с компьютером. Нажмите ещё раз, когда она вернётся.')
+      if (!videoDeck.ask(command, isSound(command) ? null : videoDeck.target)) ui.notify('Нет связи с компьютером. Нажмите ещё раз, когда она вернётся.')
       return
     }
     if (command.type !== 'stop') {

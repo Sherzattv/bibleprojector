@@ -74,7 +74,8 @@ describe('случайное касание не обрывает ролик', (
     actions.player({ type: 'pause' })
     actions.player({ type: 'skip', by: 10 })
     actions.player({ type: 'volume', value: 20 })
-    expect(asked()).toEqual([['pause', CLIP.videoId], ['skip', CLIP.videoId], ['volume', CLIP.videoId]])
+    const target = { videoId: CLIP.videoId, role: 'screen' }
+    expect(asked()).toEqual([['pause', target], ['skip', target], ['volume', null]])
   })
 
   it('ролик стоит на паузе или кончился — слайд показывается сразу', async () => {

@@ -7,6 +7,7 @@ import {
   NO_REPORT,
   optimistic,
   playerTime,
+  sameTarget,
   shiftReport,
   type RemotePlayer,
 } from '../../src/lib/video/remote'
@@ -56,7 +57,7 @@ describe('нажатие на телефоне', () => {
     expect(optimistic(player({ phase: 'paused' }), { type: 'toggle' }, T)).toMatchObject({ phase: 'starting' })
   })
   it('устаревшее и из будущего не выполняется', () => {
-    const ask = (at: number) => ({ id: String(at), at, target: 'aaaaaaaaaaa', command: { type: 'show' as const } })
+    const ask = (at: number) => ({ id: String(at), at, target: null, command: { type: 'show' as const } })
     const list = [ask(T - ASK_TTL_MS - 1), ask(T - 1000), ask(T + 60_000)]
     expect(freshAsks(list, T).map((a) => a.at)).toEqual([T - 1000])
   })
@@ -69,11 +70,16 @@ describe('по сети', () => {
       player: player(),
       obstacle: null,
       reply: { id: 'a', text: null },
-      asks: [{ id: 'b', at: T, target: 'aaaaaaaaaaa', command: { type: 'skip' as const, by: 10 } }],
+      asks: [{ id: 'b', at: T, target: { videoId: 'aaaaaaaaaaa', role: 'screen' as const }, command: { type: 'skip' as const, by: 10 } }],
     }
     const sent = JSON.parse(JSON.stringify(shiftReport(report, 5000)))
     expect(sent.player.at).toBe(T + 5000)
     expect(shiftReport(normalizeReport(sent), -5000)).toEqual(report)
+  })
+  it('просьба прежней вкладки телефона без ролика читается, но ни к чему не относится', () => {
+    const old = normalizeReport({ asks: [{ id: 'a', at: T, command: { type: 'stop' } }] })
+    expect(old.asks).toEqual([{ id: 'a', at: T, target: null, command: { type: 'stop' } }])
+    expect(sameTarget(old.asks[0].target, null)).toBe(false)
   })
   it('мусор и пульт прежней версии — просто нет ролика', () => {
     for (const bad of [undefined, null, 'shown', 5, { player: {}, asks: [{ id: 1 }, { id: 'x', at: 1, command: { type: 'rm' } }] }]) {
