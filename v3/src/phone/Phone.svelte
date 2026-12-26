@@ -21,6 +21,7 @@
   import Entry from './parts/Entry.svelte'
   import Look from './parts/Look.svelte'
   import OrderTab from './parts/OrderTab.svelte'
+  import PlayerStrip from './parts/PlayerStrip.svelte'
   import Saver from './parts/Saver.svelte'
   import SearchTab from './parts/SearchTab.svelte'
   import Sheet from './parts/Sheet.svelte'
@@ -35,7 +36,7 @@
    * Пульт на телефоне. Вся логика эфира — та же, что на компьютере; здесь
    * раскладка под большой палец: важное внизу, экран зала — полоской сверху.
    */
-  // Плееров у телефона нет: ролик YouTube он видит, но не запускает
+  // Плееров у телефона нет: ролик YouTube показывает компьютер, телефон просит
   videoDeck.viewer = true
 
   const pairing = readPairing(telegramStart(location.search, location.hash) || location.hash)
@@ -69,6 +70,7 @@
 
   $effect(() => {
     videoDeck.atComputer = control?.screen.mode === 'computer'
+    videoDeck.reachable = control?.link === 'online' && control.screen.online
   })
 
   // Связь и данные — параллельно: пульт виден сразу, как готово и то и другое
@@ -181,6 +183,7 @@
     <!-- Пока открыта клавиатура, место нужно результатам поиска -->
     {#if !typing}
       <div class="safe-bottom shrink-0 border-t border-stroke bg-panel px-3 pt-2 short:pt-1.5">
+        <PlayerStrip {actions} />
         <Transport
           {actions}
           main={actions.tab === 'slides'}

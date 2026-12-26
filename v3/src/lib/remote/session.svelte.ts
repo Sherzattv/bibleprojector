@@ -10,9 +10,11 @@ import { projSettings } from '../projection/settings.svelte'
 import { normalizeEntry, normalizeItemBackground, type SetlistEntry } from '../show/setlist-entries'
 import { setlist } from '../show/setlist.svelte'
 import { sameSource, show, type OnAir, type ShowSlide, type ShowSource } from '../show/show.svelte'
-import { followAir, followOpen, remindMusic } from '../show/commands.svelte'
+import { followAir, followOpen, openVideoObstacle, performAsks } from '../show/commands.svelte'
+import { ui } from '../ui/notices.svelte'
 import { videoDeck } from '../video/deck.svelte'
-import { normalizeAirVideo, normalizeVideoRef, type AirVideo } from '../video/protocol'
+import { FALLBACK_TITLE, normalizeVideoRef } from '../video/protocol'
+import { normalizeReport, shiftReport, type VideoReport } from '../video/remote'
 import { resolveSong } from '../songs/resolve'
 import { asRecord } from '../utils/storage'
 import { shiftClock } from './clock'
@@ -30,10 +32,10 @@ export interface Session {
   } | null
   air: OnAir | null
   /**
-   * Что с роликом YouTube в эфире. Это доклад компьютера: телефон по нему
-   * показывает правду, а в обратную сторону он ничего не значит
+   * Ролик YouTube: компьютер докладывает, что с ним, телефон просит. Само
+   * состояние ролик не запускает — только свежая просьба (video/remote.ts)
    */
-  video: AirVideo | null
+  video: VideoReport
   line: number
   blackout: boolean
   service: unknown
@@ -62,7 +64,7 @@ export function takeSession(): Session {
         }
       : null,
     air: show.air,
-    video: videoDeck.airVideo,
+    video: videoDeck.report(videoDeck.viewer ? null : openVideoObstacle()),
     line: show.liveLine,
     blackout: show.blackout,
     service: serviceScreen.snapshot(),
@@ -128,7 +130,7 @@ export function normalizeSession(raw: unknown): Session | null {
         }
       : null,
     air: normalizeAir(r.air),
-    video: normalizeAirVideo(r.video),
+    video: normalizeReport(r.video),
     line: index(r.line),
     blackout: r.blackout === true,
     service: r.service,
@@ -141,7 +143,11 @@ export function normalizeSession(raw: unknown): Session | null {
 
 /** Момент окончания отсчёта — по часам сервера или по своим */
 export function shiftSession(session: Session, ms: number): Session {
-  return { ...session, service: shiftClock(session.service, ms) }
+  return {
+    ...session,
+    service: shiftClock(session.service, ms),
+    video: shiftReport(session.video, ms),
+  }
 }
 
 /** Всё, для чего не нужны тексты: эфир, порядок, настройки, заставка */
@@ -150,7 +156,8 @@ export function applyLive(session: Session, settings: unknown): void {
   serviceScreen.restore(session.service)
   setlist.restore(session.setlist, session.current)
   show.restoreAir(session.air, session.line)
-  videoDeck.remoteAir = session.video
+  const refusal = videoDeck.receive(session.video)
+  if (refusal) ui.notify(refusal)
   followAir()
   show.blackout = session.blackout
 }
@@ -184,13 +191,17 @@ export async function applyOpen(
     if (!ready || !load(open.source, open.label)) return done()
   }
   if (open) {
+    // Название ролика компьютер узнаёт от YouTube позже, чем его открыли
+    if (open.source.kind === 'video' && open.source.title !== FALLBACK_TITLE) {
+      show.renameVideo(open.source.videoId, open.source.title)
+    }
     show.setPreview(open.preview)
-    const shown = show.awaitingFirstGo && !open.fresh
     show.awaitingFirstGo = open.fresh
-    if (shown) remindMusic()
     show.itemBackground = normalizeItemBackground(open.background) ?? null
   }
   done()
+  // После done(): что изменит просьба, должно уйти всем пультам как новое
+  performAsks(session.video.asks)
 }
 
 function load(source: ShowSource, label: string): boolean {

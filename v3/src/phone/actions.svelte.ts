@@ -12,6 +12,9 @@ import type { HistorySource } from '../lib/show/history.svelte'
 import { setlist, type SetlistEntry } from '../lib/show/setlist.svelte'
 import { sameSource, show, type ShowSource } from '../lib/show/show.svelte'
 import { ui } from '../lib/ui/notices.svelte'
+import { videoDeck } from '../lib/video/deck.svelte'
+import type { PlayerCommand, VideoMode, VideoRef } from '../lib/video/protocol'
+import { isRunning } from '../lib/video/remote'
 import { afterChorus, findChorus, mainAction, type MainAction } from './transport'
 
 export type Tab = 'slides' | 'search' | 'bible' | 'songs' | 'order'
@@ -128,9 +131,10 @@ export class PhoneActions {
 
   showSlide(index: number): void {
     if (!show.slides[index]) return
-    // Ролик запускают не отсюда: команда объяснит, где, а экран не тронет
-    if (show.kind === 'video') return commands.go()
     buzz()
+    // Ролик показывает компьютер: команда попросит его или объяснит, почему нельзя
+    if (show.kind === 'video') return commands.go()
+    const firstSlide = show.kind === 'song' && show.liveIdx < 0
     // Нажали на слайд — ждут, что он появится: чёрный экран уходит сам
     if (show.blackout) commands.toggleBlackout()
     show.setPreview(index)
@@ -138,12 +142,49 @@ export class PhoneActions {
     show.awaitingFirstGo = true
     commands.go()
     this.trail.push(index)
+    // Музыку песни знает и включает компьютер
+    if (firstSlide && videoDeck.atComputer) videoDeck.ask({ type: 'first-slide' })
+  }
+
+  /** Ролик по ссылке из поиска: видео на экран или музыка под слайды */
+  openVideo(ref: VideoRef, mode: VideoMode, live = false): Promise<void> {
+    return this.open(
+      { kind: 'video', mode, ...ref },
+      ref.title,
+      () => {
+        commands.openVideo(ref, mode)
+        return true
+      },
+      live,
+    )
+  }
+
+  /** Что с открытым роликом: ещё не показан, идёт, стоит; null — открыт не ролик */
+  get video(): 'closed' | 'ready' | 'playing' | 'paused' | null {
+    const source = show.source
+    if (source?.kind !== 'video') return null
+    if (!videoDeck.atComputer) return 'closed'
+    const player = videoDeck.remotePlayer
+    const mine =
+      player?.videoId === source.videoId && player.role === (source.mode === 'music' ? 'desk' : 'screen')
+    if (!mine || (source.mode === 'video' && !show.videoOnAir)) return 'ready'
+    if (isRunning(player)) return 'playing'
+    // Паузу нажали раньше, чем ролик тронулся: плеер «готов», но экран уже его
+    const held = source.mode === 'video' && videoDeck.airVideo === 'paused'
+    return player.phase === 'paused' || held ? 'paused' : 'ready'
+  }
+
+  player(command: PlayerCommand): void {
+    buzz()
+    commands.player(command)
   }
 
   get main(): MainAction {
+    const { video } = this
+    if (video && video !== 'closed' && !show.blackout) return { kind: 'video', state: video }
     return mainAction({
-      // У ролика показывать с телефона нечего — кнопка ведёт к следующему пункту
-      slides: show.kind === 'video' ? 0 : show.slides.length,
+      // На экране /tv/ ролик не показать — кнопка ведёт к следующему пункту
+      slides: video ? 0 : show.slides.length,
       preview: show.previewIdx,
       live: show.liveIdx,
       blackout: show.blackout,
@@ -155,7 +196,11 @@ export class PhoneActions {
 
   runMain(): void {
     const action = this.main
-    if (action.kind === 'show' || action.kind === 'next') this.showSlide(action.slide)
+    if (action.kind === 'video') {
+      // «Показать» и возвращает с паузы, и снимает заставку поверх ролика
+      if (action.state === 'playing') this.player({ type: 'pause' })
+      else this.showSlide(0)
+    } else if (action.kind === 'show' || action.kind === 'next') this.showSlide(action.slide)
     else if (action.kind === 'line') {
       buzz()
       commands.go()

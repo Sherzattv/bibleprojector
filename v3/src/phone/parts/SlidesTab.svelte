@@ -81,7 +81,8 @@
   <div bind:this={list} class="scroll flex min-h-0 flex-1 flex-col gap-2 px-3 pt-1 pb-3">
     {#if show.source?.kind === 'video'}
       <p class="rounded-md border border-stroke bg-panel px-3 py-2.5" role="note">
-        {viewerText(videoDeck.atComputer, show.source.mode)}
+        {(videoDeck.atComputer && actions.video === 'ready' && videoDeck.obstacle) ||
+          viewerText(videoDeck.atComputer, show.source.mode)}
       </p>
     {/if}
     {#each show.kind === 'video' ? [] : show.slides as slide, i (i)}

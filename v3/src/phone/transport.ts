@@ -14,6 +14,8 @@ export type MainAction =
   /** Вернуть картинку после чёрного экрана */
   | { kind: 'unblack' }
   | { kind: 'end' }
+  /** Открыт ролик YouTube, показывает его компьютер */
+  | { kind: 'video'; state: 'ready' | 'playing' | 'paused' }
   /** Ничего не открыто */
   | { kind: 'none' }
 

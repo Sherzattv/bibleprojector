@@ -21,7 +21,7 @@
     song: 'Песня',
     bible: 'Библия',
     note: 'Заметка',
-    video: 'YouTube, с компьютера',
+    video: 'Ролик YouTube',
   }
 
   function saveNote() {

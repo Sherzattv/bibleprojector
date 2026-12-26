@@ -74,6 +74,8 @@ export class RemoteControl {
   private sentN = 0
   private entered = false
   private applying = 0
+  /** Открываем присланный пункт: всё, кроме ролика, что комната уже знает */
+  private opening: string | null = null
   private gapTimer: ReturnType<typeof setTimeout> | null = null
   private again = false
   private unwatch: (() => void) | null = null
@@ -166,6 +168,9 @@ export class RemoteControl {
     if (!this.entered) return
     const json = JSON.stringify(snap)
     if (json === this.known) return
+    // Плеер докладывает сам по себе. Пока присланный пункт не открыт, доклад
+    // увёз бы в комнату прежний — подождёт до конца
+    if (this.opening !== null && withoutReport(snap) === this.opening) return
     this.known = json
     this.flush(snap)
   }
@@ -273,11 +278,24 @@ export class RemoteControl {
     const settings = (m.air as { settings?: unknown } | null)?.settings
     const turn = ++this.applying
     applyLive(mine, settings)
-    this.known = JSON.stringify(this.snapshot())
+    const live = this.snapshot()
+    this.known = JSON.stringify(live)
+    this.opening = withoutReport(live)
     const { n } = this
     const stale = () => turn !== this.applying || this.unsent || n !== this.n
     void applyOpen(mine, this.o.ensure, stale, () => {
-      this.known = JSON.stringify(this.snapshot())
+      // О ролике комната знает то, что прислала. С ним стало иначе — например,
+      // ушёл с экрана под стих с телефона — значит, компьютер доложит
+      const snap = this.snapshot()
+      this.known = JSON.stringify({ ...snap, session: { ...snap.session, video: mine.video } })
+    }).finally(() => {
+      if (turn !== this.applying) return
+      this.opening = null
+      this.publish()
     })
   }
+}
+
+function withoutReport(snap: Snapshot): string {
+  return JSON.stringify({ ...snap, session: { ...snap.session, video: null } })
 }

@@ -11,6 +11,8 @@
   import { songLangInfo, songLangOf } from '../../lib/songs/languages'
   import { countLabel } from '../../lib/utils/format'
   import { stripMarkup } from '../../lib/utils/text'
+  import { FALLBACK_TITLE } from '../../lib/video/protocol'
+  import { formatTime, parseYouTubeLink } from '../../lib/video/youtube-url'
   import type { PhoneActions } from '../actions.svelte'
   import type { PhoneSearch } from '../search.svelte'
   import ResultRow from './ResultRow.svelte'
@@ -29,7 +31,9 @@
   let query = $state('')
   let input = $state<HTMLInputElement>()
 
-  const parsed = $derived(resolveReference(query, data.translation))
+  /** Вставили ссылку YouTube — искать по ней стихи и песни незачем */
+  const youtube = $derived(parseYouTubeLink(query))
+  const parsed = $derived(youtube ? null : resolveReference(query, data.translation))
   const chapters = $derived(parsed ? parts.chapters(data.translation, parsed.canonicalCode) : [])
   /** Ссылка на существующую главу; «ин 99» открывать некуда */
   const ref = $derived(parsed && chapters.includes(parsed.chapter) ? parsed : null)
@@ -45,7 +49,7 @@
     return verse ? stripMarkup(verse.Text) : ''
   })
   $effect(() => {
-    search.search(parsed ? '' : query, data.translation, data.songLang)
+    search.search(parsed || youtube ? '' : query, data.translation, data.songLang)
   })
   // Сменили перевод — его стихи тоже должны искаться по словам
   $effect(() => {
@@ -66,6 +70,18 @@
   }
 
   const rows = $derived.by((): Row[] => {
+    if (youtube) {
+      if (youtube.kind !== 'video') return []
+      const ref = { videoId: youtube.videoId, start: youtube.start, title: FALLBACK_TITLE }
+      const from = youtube.start ? `, с ${formatTime(youtube.start)}` : ''
+      return (['video', 'music'] as const).map((mode) => ({
+        key: `y${mode}`,
+        title: mode === 'video' ? 'Видео на экран' : 'Музыка, на экране слайды',
+        note: `Ролик YouTube${from}`,
+        source: { kind: 'video', mode, ...ref },
+        open: (live) => void actions.openVideo(ref, mode, live),
+      }))
+    }
     const { songs, verses, titleCount } = search.client.results
     return buildOptions(ref !== null, verses.length, songs.length, titleCount).flatMap((o): Row[] => {
       if (o.kind === 'ref') {
@@ -115,7 +131,7 @@
     history.items.slice(0, 8).map((h) => ({
       key: `h${h.at}`,
       title: h.reference,
-      note: h.source.kind === 'song' ? 'Песня' : h.source.kind === 'bible' ? 'Библия' : 'Заметка',
+      note: { song: 'Песня', bible: 'Библия', note: 'Заметка', video: 'Ролик YouTube' }[h.source.kind],
       source: h.source,
       open: (live) => void actions.openSource(h.source, h.reference, live),
     })),
@@ -143,12 +159,14 @@
     <div class="mt-auto"></div>
     {#if list.length}
       <p class="px-1 text-xs text-muted">{query.trim() ? 'Касание откроет слайды, «Показать» выведет сразу' : 'Недавно на экране'}</p>
+    {:else if youtube?.kind === 'unsupported'}
+      <p class="px-1 pb-2 text-muted">{youtube.reason}</p>
     {:else if parsed}
       <p class="px-1 pb-2 text-muted">В этой книге {countLabel(chapters.length, ['глава', 'главы', 'глав'])}.</p>
     {:else if query.trim()}
       <p class="px-1 pb-2 text-muted">{full ? 'Ничего не нашлось.' : 'По названиям не нашлось.'}</p>
     {:else}
-      <p class="px-1 pb-2 text-muted">Например: «ин 3 16», «579», «благодать»</p>
+      <p class="px-1 pb-2 text-muted">Например: «ин 3 16», «579», «благодать». Сюда же вставляют ссылку YouTube.</p>
     {/if}
     {#each list as row (row.key)}
       <div role="listitem">

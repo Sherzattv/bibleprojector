@@ -19,6 +19,16 @@ import {
 import { lookupVideo, type VideoLookup } from './lookup'
 import { videoLibrary } from './library.svelte'
 import type { LookupResult } from './messages'
+import {
+  ASK_TTL_MS,
+  freshAsks,
+  nextReport,
+  optimistic,
+  type Ask,
+  type RemoteCommand,
+  type RemotePlayer,
+  type VideoReport,
+} from './remote'
 import { PlayerSlot, type Sound } from './slot.svelte'
 import {
   clampVolume,
@@ -71,8 +81,22 @@ export class VideoDeck {
   viewer = $state(false)
   /** Телефон работает вместе с компьютером, а не с экраном /tv/ */
   atComputer = $state(false)
+  /** Компьютер на связи и ответит на просьбу */
+  reachable = $state(false)
   /** Что с роликом на компьютере — приходит телефону вместе с состоянием */
   remoteAir = $state.raw<AirVideo | null>(null)
+  /** Плеер на компьютере; телефон правит его сразу по нажатию, не дожидаясь ответа */
+  remotePlayer = $state.raw<RemotePlayer | null>(null)
+  /** Почему открытый ролик не показать — знает компьютер */
+  obstacle = $state.raw<string | null>(null)
+  /** «Показать» нажали, компьютер ещё не ответил */
+  pending = $state(false)
+  private asks = $state.raw<Ask[]>([])
+  private reply = $state.raw<VideoReport['reply']>(null)
+  private done = new Set<string>()
+  private waiting: string | null = null
+  private waitTimer: ReturnType<typeof setTimeout> | null = null
+  private lastReport: RemotePlayer | null = null
 
   /** Ролик на экране доиграл */
   onEnded: (() => void) | null = null
@@ -358,6 +382,79 @@ export class VideoDeck {
     this.active?.command(command)
   }
 
+  // ─── Телефон ───────────────────────────────────────────────────────
+
+  /** Телефон просит компьютер. false — просить некого, просьба не ушла */
+  ask(command: RemoteCommand, onSilence?: () => void): boolean {
+    if (!this.viewer || !this.reachable) return false
+    const now = Date.now()
+    const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    // Ползунок громкости шлёт десятки значений — важно только последнее
+    const kept = freshAsks(this.asks, now).filter(
+      (a) => command.type !== 'volume' || a.command.type !== 'volume',
+    )
+    this.asks = [...kept, { id, at: now, command }]
+    if (this.remotePlayer) this.remotePlayer = optimistic(this.remotePlayer, command, now)
+    if (command.type === 'show') {
+      this.pending = true
+      this.waiting = id
+      if (this.waitTimer) clearTimeout(this.waitTimer)
+      this.waitTimer = setTimeout(() => {
+        if (this.waiting !== id) return
+        this.settleAsk()
+        onSilence?.()
+      }, ASK_TTL_MS)
+    }
+    return true
+  }
+
+  private settleAsk() {
+    this.pending = false
+    this.waiting = null
+    if (this.waitTimer) clearTimeout(this.waitTimer)
+    this.waitTimer = null
+  }
+
+  /** Просьбы, которых ещё не выполняли и которые не устарели */
+  takeAsks(asks: readonly Ask[]): Ask[] {
+    const fresh = freshAsks(asks, Date.now()).filter((a) => !this.done.has(a.id))
+    for (const { id } of fresh) this.done.add(id)
+    if (this.done.size > 200) this.done = new Set([...this.done].slice(-50))
+    return fresh
+  }
+
+  answerAsk(id: string, text: string | null) {
+    this.reply = { id, text }
+  }
+
+  /** Часть общего состояния пультов */
+  report(obstacle: string | null): VideoReport {
+    if (this.viewer) {
+      return {
+        air: this.remoteAir,
+        player: this.remotePlayer,
+        obstacle: this.obstacle,
+        reply: this.reply,
+        asks: this.asks,
+      }
+    }
+    this.lastReport = nextReport(this.lastReport, this.snapshot(), Date.now())
+    return { air: this.airVideo, player: this.lastReport, obstacle, reply: this.reply, asks: [] }
+  }
+
+  /** Телефон принял доклад компьютера. Возвращает отказ на свою просьбу */
+  receive(report: VideoReport): string | null {
+    if (!this.viewer) return null
+    this.remoteAir = report.air
+    this.remotePlayer = report.player
+    this.obstacle = report.obstacle
+    this.asks = report.asks
+    this.reply = report.reply
+    if (!this.waiting || report.reply?.id !== this.waiting) return null
+    this.settleAsk()
+    return report.reply.text
+  }
+
   /** Состояние для чужого пульта: простой объект, проходит через JSON */
   snapshot(): PlayerSnapshot | null {
     const role = this.activeRole
@@ -385,8 +482,12 @@ export class VideoDeck {
     this.onAir = false
     this.lookup = null
     this.online = true
-    this.viewer = this.atComputer = false
+    this.viewer = this.atComputer = this.reachable = false
     this.remoteAir = null
+    this.remotePlayer = this.lastReport = null
+    this.obstacle = this.reply = null
+    this.asks = []
+    this.settleAsk()
     for (const slot of [this.screen, this.desk, this.preview]) slot.clear()
     this.load()
   }

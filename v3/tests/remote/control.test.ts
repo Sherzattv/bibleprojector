@@ -12,6 +12,7 @@ import { RoomCore, type Peer, type PeerInfo } from '../../src/lib/remote/room-co
 import { commands } from '../../src/lib/show/commands.svelte'
 import { setlist } from '../../src/lib/show/setlist.svelte'
 import { show } from '../../src/lib/show/show.svelte'
+import { videoDeck } from '../../src/lib/video/deck.svelte'
 
 /** Сервер отвечает на 5 с вперёд наших часов */
 const SKEW = 5000
@@ -261,6 +262,94 @@ describe('другой пульт того же экрана', () => {
     ready(true)
     await settle()
     expect(show.title).toBe('Первая')
+  })
+})
+
+describe('ролик YouTube и комната', () => {
+  const CLIP = { videoId: 'aaaaaaaaaaa', start: 0, title: 'Свидетельство' }
+  const puts = () => screen.got.filter((m) => m.t === 'air').length
+  const saved = () => structuredClone(world.data.get('air')) as any
+  const sync = (session: object) => {
+    const air = saved()
+    world.ws.onmessage({
+      data: JSON.stringify({ t: 'sync', rev: air.rev + 1, air: air.air, session: { ...air.session, ...session } }),
+    })
+  }
+  const status = (phase: 'playing' | 'buffering', time: number) =>
+    videoDeck.acceptScreen(
+      { session: videoDeck.screen.plan!.session, phase, time, duration: 60, asked: true, error: null, title: '' },
+      false,
+    )
+  const verse = {
+    open: { source: { kind: 'song', id: 2 }, label: 'Вторая', preview: 1, fresh: false },
+    air: {
+      kind: 'song',
+      source: { kind: 'song', id: 2 },
+      index: 0,
+      slide: { label: 'Куплет 1', text: 'раз', reference: 'Вторая' },
+    },
+  }
+
+  beforeEach(async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('нет сети'))))
+    videoDeck.reset()
+    commands.openVideo(CLIP, 'video')
+    commands.go()
+    status('playing', 1)
+    await settle()
+  })
+  afterEach(() => {
+    videoDeck.reset()
+    vi.unstubAllGlobals()
+  })
+
+  it('телефон показал слайд — компьютер докладывает, что ролик ушёл, один раз', async () => {
+    expect(saved().session.video).toMatchObject({ air: 'shown', player: { videoId: CLIP.videoId } })
+    const before = puts()
+    sync(verse)
+    await settle()
+    expect(videoDeck.onAir).toBe(false)
+    expect(saved().session.video).toMatchObject({ air: null, player: null })
+    expect(saved().session.open.source).toEqual({ kind: 'song', id: 2 })
+    await settle()
+    expect(puts() - before).toBe(1)
+  })
+
+  it('идущий ролик комнату не тревожит, телефон принятое обратно не шлёт', async () => {
+    const before = puts()
+    for (let i = 2; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(1000)
+      status('playing', i)
+      flushSync()
+    }
+    expect(puts() - before).toBeLessThanOrEqual(1)
+    const { video } = saved().session
+    videoDeck.viewer = videoDeck.atComputer = true
+    await settle()
+    const mine = puts()
+    sync({ blackout: true, video })
+    await settle()
+    expect(show.blackout).toBe(true)
+    expect(videoDeck.remotePlayer).toMatchObject({ phase: 'playing' })
+    expect(puts()).toBe(mine)
+  })
+
+  it('пока открывается присланное, доклад плеера не возвращает в комнату прежний пункт', async () => {
+    let ready!: (ok: boolean) => void
+    ensure.mockImplementationOnce(() => new Promise<boolean>((r) => (ready = r)))
+    const before = puts()
+    sync({ open: verse.open })
+    await settle()
+    status('buffering', 5)
+    await settle()
+    expect(puts()).toBe(before)
+    ready(true)
+    await settle()
+    expect(show.title).toBe('Вторая')
+    expect(saved().session).toMatchObject({
+      open: { source: { kind: 'song', id: 2 } },
+      video: { player: { phase: 'buffering' } },
+    })
   })
 })
 

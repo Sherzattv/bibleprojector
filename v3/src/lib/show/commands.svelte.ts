@@ -13,6 +13,7 @@ import { songLangInfo, songLangOf } from '../songs/languages'
 import { resolveSong } from '../songs/resolve'
 import { videoDeck } from '../video/deck.svelte'
 import { videoLibrary } from '../video/library.svelte'
+import type { Ask } from '../video/remote'
 import { isFatalError, playerErrorText, viewerText } from '../video/messages'
 import {
   PLAYER_ERROR,
@@ -60,15 +61,15 @@ export function watchScreen(connected: () => boolean): void {
  * это пауза и продолжение: второй запуск с начала посреди показа не нужен
  * никому, а Space на видео привыкли нажимать именно так.
  */
-function goVideo(mode: VideoMode): void {
-  if (videoDeck.viewer) return ui.notify(viewerText(videoDeck.atComputer, mode))
+function goVideo(mode: VideoMode): string | null {
+  if (videoDeck.viewer) return askToShow(mode)
   if (mode === 'music') {
     if (videoDeck.desk.holds(videoDeck.openMusic) && videoDeck.desk.busy && !videoDeck.onAir) {
       videoDeck.command({ type: 'toggle' })
-      return
+      return null
     }
     const obstacle = videoObstacle(mode)
-    if (obstacle) return ui.notify(obstacle)
+    if (obstacle) return obstacle
     // Картинка в зале остаётся прежней, но со своим звуком ролик уходит
     if (videoDeck.onAir) {
       show.clear()
@@ -77,7 +78,7 @@ function goVideo(mode: VideoMode): void {
     videoDeck.startMusic()
     show.awaitingFirstGo = false
     rememberInHistory()
-    return
+    return null
   }
   const phase = videoDeck.screen.phase
   if (show.videoOnAir && phase !== 'ended' && phase !== 'error') {
@@ -85,20 +86,64 @@ function goVideo(mode: VideoMode): void {
       serviceScreen.hide()
       videoDeck.command({ type: 'play' })
     } else if (show.blackout) {
-      ui.notify('Экран чёрный. Нажмите B, и ролик продолжится.')
+      return 'Экран чёрный. Нажмите B, и ролик продолжится.'
     } else videoDeck.command({ type: 'toggle' })
-    return
+    return null
   }
-  const obstacle = videoObstacle(mode)
-  if (obstacle) return ui.notify(obstacle)
-  if (!screenConnected()) {
-    return ui.notify('Экран проектора не открыт: ролик негде показать. Нажмите «Открыть экран».')
-  }
+  const obstacle = openVideoObstacle()
+  if (obstacle) return obstacle
   if (serviceScreen.mode !== 'off') serviceScreen.hide()
   applyItemBackground()
   show.go()
   if (show.source?.kind === 'video') videoDeck.takeAir(show.source)
   rememberInHistory()
+  return null
+}
+
+/** Почему открытый ролик сейчас не показать; null — можно или открыт не ролик */
+export function openVideoObstacle(): string | null {
+  const source = show.source
+  if (source?.kind !== 'video') return null
+  const obstacle = videoObstacle(source.mode)
+  if (obstacle || source.mode === 'music' || screenConnected()) return obstacle
+  return 'Экран проектора не открыт: ролик негде показать. Нажмите «Открыть экран» на компьютере.'
+}
+
+/** Телефон: показать ролик может только компьютер — просим его */
+function askToShow(mode: VideoMode): string | null {
+  if (!videoDeck.atComputer) return viewerText(false, mode)
+  const silent = 'Компьютер не ответил. Проверьте, открыт ли на нём пульт, и нажмите ещё раз.'
+  return videoDeck.ask({ type: 'show' }, () => ui.notify(silent)) ? null : silent
+}
+
+/** Компьютер выполняет просьбы телефона — каждую один раз и только свежие */
+export function performAsks(asks: readonly Ask[]): void {
+  if (videoDeck.viewer) return
+  for (const { id, command } of videoDeck.takeAsks(asks)) {
+    if (command.type === 'show') videoDeck.answerAsk(id, showOpenVideo())
+    else if (command.type === 'first-slide') startLinkedMusic()
+    else commands.player(command)
+  }
+}
+
+/** «Показать» с телефона: уже идущий ролик не останавливает, чёрный экран снимает */
+function showOpenVideo(): string | null {
+  const source = show.source
+  if (source?.kind !== 'video') return 'На компьютере уже открыто другое. Откройте ролик ещё раз.'
+  if (show.blackout) show.toggleBlackout()
+  const slot = source.mode === 'music' ? videoDeck.desk : videoDeck.screen
+  const mine = source.mode === 'music' ? slot.holds(source) : show.videoOnAir
+  if (mine && slot.playing && serviceScreen.mode === 'off') return null
+  return goVideo(source.mode)
+}
+
+/** Песня на экране — включить связанную с ней музыку, как по первому GO */
+function startLinkedMusic(): void {
+  if (!videoDeck.openMusic || !videoDeck.startWithGo) return
+  if (!sameSource(show.air?.source ?? null, show.source)) return
+  const obstacle = videoObstacle('music')
+  if (obstacle) ui.notify(`Музыка не включилась. ${obstacle.replace(/ На экране.*$/, '')}`)
+  else videoDeck.startMusic()
 }
 
 /** Пункт порядка служения со своим фоном: включаем вместе с первым слайдом */
@@ -153,13 +198,6 @@ export function followAir(): void {
     show.clear()
   }
   videoDeck.leaveAir()
-}
-
-/** Песню показали с телефона: её музыку он не включает — подсказываем здесь */
-export function remindMusic(): void {
-  if (!videoDeck.openMusic || !videoDeck.startWithGo || videoDeck.desk.busy) return
-  if (!sameSource(show.air?.source ?? null, show.source)) return
-  ui.notify('Музыка к песне готова: включите её кнопкой «Играть».')
 }
 
 export const commands = {
@@ -222,6 +260,10 @@ export const commands = {
 
   /** Команда плееру — от кнопок, клавиш или другого пульта */
   player(command: PlayerCommand): void {
+    if (videoDeck.viewer) {
+      if (!videoDeck.ask(command)) ui.notify('Нет связи с компьютером. Нажмите ещё раз, когда она вернётся.')
+      return
+    }
     if (command.type !== 'stop') {
       videoDeck.command(command)
       return
@@ -247,7 +289,11 @@ export const commands = {
 
   go(): void {
     if (!show.slides.length) return
-    if (show.source?.kind === 'video') return goVideo(show.source.mode)
+    if (show.source?.kind === 'video') {
+      const refusal = goVideo(show.source.mode)
+      if (refusal) ui.notify(refusal)
+      return
+    }
     // GO во время отсчёта или заставки — оператор начинает служение:
     // служебный экран уходит, в эфир идёт превью (а не следующая строка)
     if (serviceScreen.mode !== 'off') serviceScreen.hide()
@@ -259,11 +305,7 @@ export const commands = {
     if (!show.liveSlide) return
     // Экран занял слайд — ролик уступает. Музыка из пульта играет дальше
     videoDeck.leaveAir()
-    if (first && videoDeck.openMusic && videoDeck.startWithGo) {
-      const obstacle = videoObstacle('music')
-      if (obstacle) ui.notify(`Музыка не включилась. ${obstacle.replace(/ На экране.*$/, '')}`)
-      else videoDeck.startMusic()
-    }
+    if (first) startLinkedMusic()
     rememberInHistory()
   },
 

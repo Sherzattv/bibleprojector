@@ -11,6 +11,7 @@ import { show } from '../../src/lib/show/show.svelte'
 import { ui } from '../../src/lib/ui/notices.svelte'
 import { videoDeck } from '../../src/lib/video/deck.svelte'
 import { videoLibrary } from '../../src/lib/video/library.svelte'
+import type { PlayerCommand } from '../../src/lib/video/protocol'
 import { rstDb, songs } from '../fixtures'
 
 /**
@@ -61,7 +62,7 @@ function computerWithVideo() {
 /** Телефон принял состояние, что-то сделал и отправил своё */
 async function phone(state: unknown, act: () => void): Promise<unknown> {
   clean()
-  videoDeck.viewer = videoDeck.atComputer = true
+  videoDeck.viewer = videoDeck.atComputer = videoDeck.reachable = true
   await receive(state)
   act()
   return wire()
@@ -150,21 +151,91 @@ describe('действия с телефона', () => {
     expect(videoDeck.onAir).toBe(true)
   })
 
-  it('запустить ролик не может и объясняет, где это сделать', async () => {
-    const item = { kind: 'video' as const, mode: 'video' as const, ...CLIP }
+  it('открыл ролик — на компьютере он в превью и сам не запускается', async () => {
+    const theirs = await phone(wire(), () => commands.openVideo(CLIP, 'video'))
+    clean()
+    await receive(theirs)
+    expect(show.source).toMatchObject({ kind: 'video', videoId: CLIP.videoId })
+    expect(videoDeck.preview.ref).toEqual(CLIP)
+    expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('«Показать» — компьютер запускает ролик один раз и отвечает', async () => {
     const theirs = await phone(wire(), () => {
-      setlist.add(item)
-      setlist.open(0)
+      commands.openVideo(CLIP, 'video')
       commands.go()
-      expect(ui.lastNotice).toMatch(/на компьютере/)
+      expect(videoDeck.pending).toBe(true)
       expect(show.liveSlide).toBeNull()
     })
     clean()
     await receive(theirs)
-    // На компьютере ролик открылся в превью и ждёт GO оператора
-    expect(show.source).toMatchObject({ kind: 'video', videoId: CLIP.videoId })
-    expect(videoDeck.preview.ref).toEqual(CLIP)
+    expect(videoDeck.onAir).toBe(true)
+    expect(videoDeck.showsVideo).toBe(true)
+    commands.player({ type: 'stop' })
+    // То же состояние пришло ещё раз (переподключение) — просьба уже выполнена
+    await receive(theirs)
     expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('просьба опоздала: телефон был без связи — ролик сам не заиграет', async () => {
+    const theirs = (await phone(wire(), () => {
+      commands.openVideo(CLIP, 'video')
+      commands.go()
+    })) as { video: { asks: Array<{ at: number }> } }
+    theirs.video.asks[0].at -= 30_000
+    clean()
+    await receive(theirs)
+    expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('показать нельзя — телефон узнаёт причину', async () => {
+    let request: unknown
+    const phoneState = await phone(wire(), () => {
+      commands.openVideo(CLIP, 'video')
+      commands.go()
+      request = wire()
+    })
+    void phoneState
+    clean()
+    videoDeck.online = false
+    await receive(request)
+    expect(videoDeck.onAir).toBe(false)
+    const answer = wire() as { video: { reply: { text: string }; obstacle: string } }
+    expect(answer.video.reply.text).toMatch(/Нет интернета/)
+    expect(answer.video.obstacle).toMatch(/Нет интернета/)
+  })
+
+  it('пауза, перемотка, громкость и стоп', async () => {
+    const press = async (...list: PlayerCommand[]) => {
+      const { ref, plan, status } = videoDeck.screen
+      const theirs = await phone(wire(), () => list.forEach((c) => commands.player(c)))
+      clean()
+      show.loadVideo(CLIP, 'video')
+      show.go()
+      videoDeck.restoreAir({ ref: ref!, plan: plan!, time: 20 })
+      videoDeck.acceptScreen({ ...status!, time: 20 }, false)
+      await receive(theirs)
+    }
+    computerWithVideo()
+    await press({ type: 'skip', by: 10 }, { type: 'skip', by: 10 }, { type: 'volume', value: 30 })
+    expect(videoDeck.screen.plan!.seek).toEqual({ n: 2, to: 40 })
+    expect(videoDeck.volume).toBe(30)
+    computerWithVideo()
+    await press({ type: 'pause' })
+    expect(videoDeck.airVideo).toBe('paused')
+    computerWithVideo()
+    await press({ type: 'stop' })
+    expect(videoDeck.onAir).toBe(false)
+  })
+
+  it('нет связи — говорит об этом, а не делает вид, что нажалось', async () => {
+    computerWithVideo()
+    await phone(wire(), () => {
+      videoDeck.reachable = false
+      commands.player({ type: 'pause' })
+      expect(ui.lastNotice).toMatch(/Нет связи/)
+      expect(videoDeck.airVideo).toBe('shown')
+    })
   })
 
   it('перед экраном /tv/ говорит, что роликов там нет', () => {
@@ -188,19 +259,26 @@ describe('опоздавшее состояние', () => {
 })
 
 describe('музыка песни', () => {
-  it('песню показали с телефона: музыка не включается сама, компьютер подсказывает', async () => {
+  it('первый слайд с телефона включает музыку; старое состояние — нет', async () => {
     commands.openSong(1)
     commands.linkMusic(TUNE)
     const mine = wire()
-    const theirs = await phone(mine, () => commands.go())
-    clean()
-    commands.openSong(1)
-    commands.linkMusic(TUNE)
-    ui.clearNotice()
-    await receive(theirs)
+    const theirs = (await phone(mine, () => {
+      commands.go()
+      videoDeck.ask({ type: 'first-slide' })
+    })) as { video: { asks: unknown[] } }
+    const computer = async (state: unknown) => {
+      clean()
+      commands.openSong(1)
+      commands.linkMusic(TUNE)
+      await receive(state)
+    }
+    await computer(theirs)
+    expect(show.liveSlide).not.toBeNull()
+    expect(videoDeck.desk.playing).toBe(true)
+    await computer({ ...theirs, video: { ...theirs.video, asks: [] } })
     expect(show.liveSlide).not.toBeNull()
     expect(videoDeck.desk.playing).toBe(false)
-    expect(ui.lastNotice).toMatch(/Музыка к песне готова/)
   })
 
   it('песня, открытая с телефона, приносит на компьютере свою музыку, а не прежнюю', async () => {
