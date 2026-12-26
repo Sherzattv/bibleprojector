@@ -42,6 +42,52 @@ test('цифры дают не больше, чем QR: второму нужн�
   await ready(second)
 })
 
+test('отживший код не пускает, на его месте сразу можно набрать новый', async ({ browser }) => {
+  const screen = await openScreen(browser)
+  const old = await digitsOn(screen)
+  const { page: owner } = await openPhone(browser, await scan(screen))
+  await ready(owner)
+  await owner.getByRole('button', { name: 'Экран и телефоны' }).tap()
+  await owner.getByRole('button', { name: 'Отключить экран' }).tap()
+  await owner.getByRole('button', { name: /^Точно/ }).tap()
+  await expect(screen.locator('#title')).toHaveText('Наведите камеру телефона')
+  const fresh = await digitsOn(screen)
+  expect(fresh).not.toBe(old)
+
+  const { page: late } = await openPhone(browser, '/p/')
+  await field(late).fill(old)
+  await expect(late.getByRole('heading')).toHaveText('Этот код уже не действует')
+  await field(late).fill(fresh)
+  await ready(late)
+})
+
+test('перебор цифр упирается в предел, а QR и другие телефоны работают', async ({ browser }) => {
+  const screen = await openScreen(browser)
+  const digits = await digitsOn(screen)
+  const { page: guesser } = await openPhone(browser, '/p/')
+  // Адрес гостя в бою ставит сам Cloudflare; здесь — чтобы не запереть соседние тесты
+  await guesser.route('**/api/code', (route) =>
+    route.continue({ headers: { ...route.request().headers(), 'cf-connecting-ip': '203.0.113.7' } }),
+  )
+  for (let i = 1; i <= 8; i++) {
+    const answer = guesser.waitForResponse('**/api/code')
+    await field(guesser).fill(String((Number(digits) + i) % 1_000_000).padStart(6, '0'))
+    expect((await answer).status()).toBe(404)
+    await expect(field(guesser)).toHaveValue('')
+  }
+  // Девятый раз не помогает и верный код
+  await field(guesser).fill(digits)
+  await expect(guesser.getByRole('alert')).toContainText('Слишком много попыток')
+
+  // QR от предела не зависит, а цифры с другого адреса по-прежнему принимают
+  await guesser.goto('about:blank')
+  await guesser.goto(await scan(screen))
+  await ready(guesser)
+  const { page: other } = await openPhone(browser, '/p/')
+  await field(other).fill(digits)
+  await expect(other.getByRole('heading')).toHaveText('Экран уже подключён к другому телефону')
+})
+
 test('помощнику можно продиктовать цифры или переслать ссылку', async ({ browser }) => {
   const screen = await openScreen(browser)
   const { page: owner } = await openPhone(browser, await scan(screen))
