@@ -5,7 +5,8 @@ import { fakeYouTube, link, VIDEO, type FakeYouTube } from './fake-youtube'
  * Ролики YouTube на подставном плеере: видео на экран зала и музыка в пульте
  * со слайдами песни. Настоящий YouTube эти тесты не проверяют.
  */
-test.use({ viewport: { width: 1366, height: 768 } })
+// Самое маленькое поддерживаемое окно: здесь плеерам теснее всего
+test.use({ viewport: { width: 1280, height: 720 } })
 test.setTimeout(60_000)
 
 let yt: FakeYouTube
@@ -278,6 +279,33 @@ test('экран перезагрузили: звук ждёт нажатия, �
   expect(await time(display)).toBeGreaterThanOrEqual(6.5)
 })
 
+test('пульт перезагрузили посреди ролика: зал этого не замечает', async ({ page }) => {
+  const display = await openDisplay(page)
+  await pasteLink(page, VIDEO.ok, 2)
+  await page.keyboard.press('Space')
+  await expect.poll(() => playing(display)).toBe(true)
+  await clip(display).evaluate((v: HTMLVideoElement) => {
+    const w = window as unknown as { paused: number }
+    w.paused = 0
+    v.addEventListener('pause', () => w.paused++)
+  })
+
+  await page.reload()
+  await ready(page)
+  await expect(bar(page)).toContainText('идёт на экране')
+  await expectOnlyVideo(display)
+  expect(await clip(display).evaluate(() => (window as unknown as { paused: number }).paused)).toBe(0)
+  // И управление на месте
+  await bar(page).getByRole('button', { name: 'Пауза' }).click()
+  await expect(player(display)).toBeHidden()
+
+  // Остановленный ролик после перезагрузки сам не возвращается
+  await bar(page).getByRole('button', { name: 'Стоп' }).click()
+  await page.reload()
+  await ready(page)
+  await expect(bar(page)).toHaveCount(0)
+})
+
 test('звук заблокирован: можно начать без звука', async ({ page }) => {
   const display = await openDisplay(page)
   await pasteLink(page, VIDEO.ok)
@@ -481,6 +509,8 @@ test('порядок служения хранит ролики и музыку;
 test('кнопка в шапке: недавние ролики, плохая ссылка, плеер в превью не закрыт', async ({ page }) => {
   await pasteLink(page, VIDEO.ok)
   await expect(player(page)).toBeVisible()
+  const box = (await player(page).boundingBox())!
+  expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(200)
   await page.getByRole('button', { name: 'YouTube', exact: true }).click()
   // Панель выпала поверх карточки — плеер уступил место картинке
   await expect(player(page)).toBeHidden()

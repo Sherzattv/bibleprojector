@@ -60,6 +60,14 @@ export class PlayerSlot {
     this.since = this.now()
   }
 
+  /** Вернуть ролик, который плеер уже показывает, — с прежней сессией */
+  resume(ref: VideoRef, plan: VideoPlan) {
+    this.ref = ref
+    this.plan = plan
+    this.status = null
+    this.since = this.now()
+  }
+
   clear() {
     this.ref = null
     this.plan = null

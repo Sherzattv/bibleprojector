@@ -60,6 +60,10 @@
     !isLive && video !== null && videoDeck.preview.ref !== null && !show.videoOnAir,
   )
   const left = $derived(timeLeft(videoDeck.screen.status))
+  // Пока плеер грузится или ждёт права на звук, на экране ещё наш фон
+  const hallSeesVideo = $derived(
+    videoDeck.showsVideo && ['starting', 'playing', 'buffering'].includes(videoDeck.screen.phase),
+  )
   const VIDEO_STATE: Record<PlayerPhase, string> = {
     loading: 'загрузка',
     ready: 'загрузка',
@@ -138,7 +142,7 @@
 
   <div
     class="projection relative grid aspect-video place-items-center overflow-hidden rounded-md border p-[5%] text-center
-           {isLive && slide ? 'border-live/60' : 'border-stroke-2'} {probing ? 'min-h-50 w-full p-0!' : ''}"
+           {isLive && slide ? 'border-live/60' : 'border-stroke-2'} {probing ? 'min-h-52 w-full p-0!' : ''}"
     style={cardStyle}
   >
     {#if !blackout && !lowerThird && !probing}
@@ -166,7 +170,7 @@
                 <span class="font-mono text-lg font-semibold tabular-nums">−{formatTime(left)}</span>
               {/if}
               <span class="text-sm">
-                {videoDeck.showsVideo ? 'ролик на экране зала' : 'зал видит фон'}
+                {hallSeesVideo ? 'ролик на экране зала' : 'зал видит фон'}
               </span>
             </span>
           {:else}

@@ -140,7 +140,7 @@
           min="0"
           max={status?.duration || 1}
           step="1"
-          value={position}
+          value={status?.duration ? position : 0}
           disabled={!status?.duration}
           oninput={(e) => (dragging = e.currentTarget.valueAsNumber)}
           onchange={(e) => {

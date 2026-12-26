@@ -35,6 +35,13 @@ const KEY = 'bp3-video'
 export const FADE_MS = 1500
 const FADE_STEPS = 15
 
+/** Ролик в эфире — запись на случай перезагрузки пульта */
+export interface SavedAir {
+  ref: VideoRef
+  plan: VideoPlan
+  time: number
+}
+
 export class VideoDeck {
   readonly screen = new PlayerSlot()
   readonly desk = new PlayerSlot()
@@ -181,6 +188,24 @@ export class VideoDeck {
     // Открытый в превью ролик снова готовим к показу
     if (this.openVideo) this.screen.load(this.openVideo, this.sound)
     else this.screen.clear()
+  }
+
+  /** Что нужно, чтобы вернуть ролик после перезагрузки пульта; null — нечего */
+  airSnapshot(covered: boolean): SavedAir | null {
+    const { ref, plan, phase } = this.screen
+    if (!this.onAir || !ref || !plan || covered || phase === 'ended' || phase === 'error') return null
+    return { ref, plan, time: this.screen.status?.time ?? plan.startAt }
+  }
+
+  /**
+   * Пульт перезагрузили посреди ролика. Сессия прежняя, поэтому плеер на
+   * экране даже не заметит; startAt пригодится, если перезагрузился и он.
+   */
+  restoreAir(saved: SavedAir) {
+    this.screen.resume(saved.ref, { ...saved.plan, startAt: saved.time })
+    this.volume = saved.plan.volume
+    this.muted = saved.plan.muted
+    this.onAir = true
   }
 
   /** Плеер сейчас должен быть на экране — остальное время там наш фон */
