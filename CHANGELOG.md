@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-26
+
 ### Added
 - **Ролики YouTube.** Ссылку вставляют в главное поле поиска или по кнопке
   «YouTube» в шапке. Понимаются обычные ссылки, `youtu.be`, shorts, live, код
