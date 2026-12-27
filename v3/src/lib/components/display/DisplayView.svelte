@@ -18,6 +18,7 @@
   import MotionBackground from '../projection/MotionBackground.svelte'
   import ParallelVerse from '../projection/ParallelVerse.svelte'
   import SlideText from '../projection/SlideText.svelte'
+  import TopText from '../projection/TopText.svelte'
   import CountdownScreen from './CountdownScreen.svelte'
   import WelcomeScreen from './WelcomeScreen.svelte'
   import LowerThirdScreen from './LowerThirdScreen.svelte'
@@ -175,7 +176,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <main
   aria-label="Экран проектора"
-  class="relative grid h-screen place-items-center overflow-hidden p-[6%] text-center select-none
+  class="relative grid h-screen place-items-center overflow-hidden text-center select-none
          {!lowerThird ? 'bg-black' : transparent ? 'bg-transparent' : 'bg-[#00b140]'}"
   class:cursor-none={fullscreen}
   ondblclick={toggleFullscreen}
@@ -188,7 +189,7 @@
        сетки одновременно, пока идёт переход -->
   {#key contentKey}
     <div
-      class="relative grid size-full place-items-center [grid-area:1/1]"
+      class="relative grid size-full place-items-center p-[6%] [grid-area:1/1]"
       style={textShadow}
       in:slideIn={motion}
       out:slideOut={motion}
@@ -198,6 +199,22 @@
           {content}
           fontScale={settings.fontScale}
           showReference={settings.showReference}
+          {motion}
+        />
+      {:else if settings.layout === 'top' && (content.kind === 'slide' || content.kind === 'note')}
+        {@const slide = content.kind === 'slide' ? content : null}
+        <TopText
+          primary={{
+            text: content.text,
+            reference: content.kind === 'note' ? content.title : content.reference,
+          }}
+          secondary={slide?.secondary}
+          layout={settings.parallelLayout}
+          line={slide?.line}
+          fontFamily={settings.fontFamily}
+          fontScale={settings.fontScale}
+          showReference={settings.showReference}
+          note={!slide}
           {motion}
         />
       {:else if content.kind === 'slide' && content.secondary}

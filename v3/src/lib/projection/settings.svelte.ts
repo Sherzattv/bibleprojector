@@ -150,7 +150,7 @@ export class ProjSettingsStore {
     this.persist()
   }
 
-  /** Вывод: весь экран или нижняя треть для трансляции */
+  /** Вывод: весь экран, сверху во всю ширину или нижняя треть для трансляции */
   setOutput(patch: { layout?: OutputLayout; chroma?: ChromaKey }) {
     const s = normalizeProjectionSettings({ ...this.snapshot(), ...patch })
     this.layout = s.layout

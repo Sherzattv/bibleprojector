@@ -33,10 +33,12 @@ export interface SecondaryText {
 export const FONT_SIZE_FACTOR: Record<FontFamily, number> = { serif: 1, sans: 0.88 }
 
 /**
- * Вывод: весь экран (проектор) или нижняя треть для трансляции — текст
- * плашкой внизу поверх хромакея или прозрачного фона (источник «Браузер» в OBS)
+ * Вывод: весь экран (проектор), сверху во всю ширину — когда низ закрывают
+ * головы, — или нижняя треть для трансляции: текст плашкой внизу поверх
+ * хромакея или прозрачного фона (источник «Браузер» в OBS)
  */
-export type OutputLayout = 'full' | 'lower-third'
+export type OutputLayout = 'full' | 'top' | 'lower-third'
+export const OUTPUT_LAYOUTS: readonly OutputLayout[] = ['full', 'top', 'lower-third']
 export type ChromaKey = 'green' | 'transparent'
 
 export interface ProjectionSettings {
@@ -112,7 +114,9 @@ export function normalizeProjectionSettings(raw: unknown): ProjectionSettings {
       r.parallelLayout === 'side' || r.parallelLayout === 'stack'
         ? r.parallelLayout
         : d.parallelLayout,
-    layout: r.layout === 'lower-third' || r.layout === 'full' ? r.layout : d.layout,
+    layout: OUTPUT_LAYOUTS.includes(r.layout as OutputLayout)
+      ? (r.layout as OutputLayout)
+      : d.layout,
     chroma: r.chroma === 'transparent' || r.chroma === 'green' ? r.chroma : d.chroma,
     background: normalizeBackground(r.background),
     media: normalizeMediaRefs(r.media),

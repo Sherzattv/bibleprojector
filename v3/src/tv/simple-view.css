@@ -36,6 +36,16 @@
 .sv-inner {
   max-width: 92%;
 }
+.sv-top {
+  justify-content: flex-start;
+}
+.sv-top .sv-inner {
+  max-width: 100%;
+}
+.sv-top .sv-ref {
+  margin: 0.5em 0;
+  line-height: 1.2;
+}
 .sv-text {
   line-height: 1.45;
   white-space: pre-wrap;

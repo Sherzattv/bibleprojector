@@ -227,6 +227,10 @@ describe('normalizeProjectionSettings: вывод', () => {
     expect(normalizeProjectionSettings({})).toMatchObject({ layout: 'full', chroma: 'green' })
   })
 
+  it('вывод сверху проходит', () => {
+    expect(normalizeProjectionSettings({ layout: 'top' }).layout).toBe('top')
+  })
+
   it('нижняя треть на прозрачном проходит, мусор — нет', () => {
     expect(
       normalizeProjectionSettings({ layout: 'lower-third', chroma: 'transparent' }),

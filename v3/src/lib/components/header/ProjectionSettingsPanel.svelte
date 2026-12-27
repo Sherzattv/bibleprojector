@@ -16,7 +16,7 @@
 
   /**
    * Настройки проекции в шапке пульта: шрифт, переходы, второй перевод,
-   * вывод (весь экран или нижняя треть) и подсветка строки в песнях.
+   * вывод (весь экран, сверху или нижняя треть) и подсветка строки в песнях.
    */
   const TRANSITIONS: Array<[TransitionKind, string]> = [
     ['cut', 'Резко'],
@@ -37,12 +37,12 @@
   ] as const
 
   /** Вывод и фон нижней трети — одним списком: так их и выбирают */
-  type Output = 'full' | `lt-${ChromaKey}`
+  type Output = 'full' | 'top' | `lt-${ChromaKey}`
   const output = $derived<Output>(
-    projSettings.layout === 'full' ? 'full' : `lt-${projSettings.chroma}`,
+    projSettings.layout === 'lower-third' ? `lt-${projSettings.chroma}` : projSettings.layout,
   )
   function setOutput(value: Output) {
-    if (value === 'full') projSettings.setOutput({ layout: 'full' })
+    if (value === 'full' || value === 'top') projSettings.setOutput({ layout: value })
     else projSettings.setOutput({ layout: 'lower-third', chroma: value === 'lt-transparent' ? 'transparent' : 'green' })
   }
 
@@ -154,10 +154,16 @@
       aria-label="Вывод"
     >
       <option value="full">Весь экран — проектор</option>
+      <option value="top">Сверху во всю ширину — выше голов</option>
       <option value="lt-green">Нижняя треть на зелёном — хромакей</option>
       <option value="lt-transparent">Нижняя треть на прозрачном — OBS</option>
     </select>
-    {#if projSettings.layout === 'lower-third'}
+    {#if projSettings.layout === 'top'}
+      <p class="mt-1.5 text-xs text-faint">
+        Песни, стихи и заметки — в верхней половине экрана, размер подбирается сам. Масштаб
+        шрифта меняет и высоту: меньше — текст держится выше.
+      </p>
+    {:else if projSettings.layout === 'lower-third'}
       <p class="mt-1.5 text-xs text-faint">
         Для трансляции: текст плашкой внизу, фон вырезается. Прозрачный фон — для источника
         «Браузер» в OBS.

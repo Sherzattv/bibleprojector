@@ -15,6 +15,17 @@ import {
   type ProjectionSettings,
 } from '../lib/projection/content'
 import { countdownLeft, formatCountdown } from '../lib/projection/countdown'
+import {
+  fitTop,
+  measureWith,
+  TOP_CAPTION,
+  TOP_GAP,
+  TOP_LEADING,
+  TOP_PAD,
+  TOP_PAIR_GAP,
+  TOP_SIDE,
+  topRows,
+} from '../lib/projection/top-fit'
 
 const ANNOUNCEMENT_MS = 7000
 const SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif"
@@ -167,7 +178,9 @@ export class SimpleView {
 
     const inner = el('sv-inner')
     box.appendChild(inner)
-    if (content.kind === 'video') {
+    if (s.layout === 'top' && content.kind !== 'video') {
+      this.fillTop(box, inner, content, s)
+    } else if (content.kind === 'video') {
       // Копия экрана на телефоне: ролик идёт на компьютере, здесь — его имя
       inner.appendChild(this.caption('Ролик YouTube', s, 1.8))
       inner.appendChild(this.text(content.title ?? '', s, [24, 3.5, 56], undefined))
@@ -195,6 +208,69 @@ export class SimpleView {
         if (base) node.style.fontSize = `${base * scale}px`
       }
     }
+  }
+
+  /** Во всю ширину у верхнего края; два перевода здесь всегда один под другим */
+  private fillTop(
+    box: HTMLElement,
+    inner: HTMLElement,
+    content: Extract<ProjectionContent, { kind: 'slide' | 'note' }>,
+    s: ProjectionSettings,
+  ): void {
+    const vw = this.width() / 100
+    box.className += ' sv-top'
+    box.style.margin = `${TOP_PAD * vw}px ${TOP_SIDE * vw}px`
+    const note = content.kind === 'note'
+    const second = content.kind === 'slide' ? content.secondary : undefined
+    const parts = [
+      { text: content.text, reference: content.kind === 'note' ? content.title : content.reference },
+    ]
+    if (second) parts.push(second)
+    const captions = note || s.showReference
+    const sans = s.fontFamily === 'sans'
+    const fit = fitTop(
+      parts.map((p) => p.text),
+      {
+        measure: measureWith(sans ? SANS : SERIF, 400),
+        aspect: (this.root.clientHeight || (this.width() * 9) / 16) / this.width(),
+        scale: s.fontScale,
+        fontFactor: FONT_SIZE_FACTOR[s.fontFamily],
+        captions,
+        keepLines: note,
+      },
+    )
+    const sized = (node: HTMLElement, px: number) => {
+      node.setAttribute('data-size', String(px))
+      node.style.fontSize = `${px}px`
+      return node
+    }
+    parts.forEach((part, i) => {
+      if (i) {
+        const rule = el('sv-rule')
+        rule.style.margin = `${TOP_GAP * vw}px auto`
+        inner.appendChild(rule)
+      }
+      const caption = sized(el('sv-ref', part.reference), TOP_CAPTION * s.fontScale * vw)
+      if (note && part.reference) inner.appendChild(caption)
+      const text = sized(el('sv-text'), fit.size * vw)
+      text.style.lineHeight = String(TOP_LEADING)
+      text.style.fontFamily = sans ? SANS : SERIF
+      const line = !i && content.kind === 'slide' ? content.line : undefined
+      const lines = lineStates(part.text, line).filter((l) => l.text.trim())
+      for (const row of topRows(lines, fit.paired)) {
+        const node = el('sv-row')
+        row.forEach((l, n) => {
+          const span = document.createElement('span')
+          span.textContent = l.text.trim()
+          if (n) span.style.marginLeft = `${TOP_PAIR_GAP}em`
+          if (l.state) span.style.opacity = String(LINE_OPACITY[l.state])
+          node.appendChild(span)
+        })
+        text.appendChild(node)
+      }
+      inner.appendChild(text)
+      if (!note && captions) inner.appendChild(caption)
+    })
   }
 
   private fillLower(box: HTMLElement, content: ProjectionContent, s: ProjectionSettings): void {

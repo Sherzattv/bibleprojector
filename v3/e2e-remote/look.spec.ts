@@ -7,6 +7,7 @@ test.setTimeout(120_000)
 
 interface Got {
   background: { preset: string; palette: string }
+  layout: string
   transition: string
   transitionMs: number
 }
@@ -57,6 +58,14 @@ test('все живые фоны, палитры и переходы выбир�
   const look = page.getByRole('dialog', { name: 'Вид экрана' })
   // Экран полный — жаловаться не на что
   await expect(look).not.toContainText('неподвижный')
+
+  // Место текста: сверху его не закроют головы
+  const verse = screen.locator('main .text-balance')
+  await look.getByRole('button', { name: 'Сверху широко' }).tap()
+  await expect.poll(() => settings()?.layout).toBe('top')
+  await expect.poll(async () => (await verse.boundingBox())!.y).toBeLessThan(36)
+  await look.getByRole('button', { name: 'По центру' }).tap()
+  await expect.poll(() => settings()?.layout).toBe('full')
 
   const live = BACKGROUNDS.filter((b) => b.kind === 'shader' || b.kind === 'particles')
   expect(live).toHaveLength(16)

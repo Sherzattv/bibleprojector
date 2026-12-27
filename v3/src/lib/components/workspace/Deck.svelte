@@ -5,6 +5,7 @@
   import MotionBackground from '../projection/MotionBackground.svelte'
   import ParallelVerse from '../projection/ParallelVerse.svelte'
   import SlideText from '../projection/SlideText.svelte'
+  import TopText from '../projection/TopText.svelte'
   import { CHROMA_BACKGROUND, lowerThirdText } from '../../projection/content'
   import { serviceScreen } from '../../projection/service-screen.svelte'
   import PlayerFrame from '../video/PlayerFrame.svelte'
@@ -218,6 +219,17 @@
       <div class="relative text-sm text-white/80">
         {serviceScreen.mode === 'countdown' ? 'Отсчёт до начала' : serviceScreen.churchName || 'Экран ожидания'}
       </div>
+    {:else if projSettings.layout === 'top' && !blackout && slide}
+      <TopText
+        primary={slide}
+        secondary={slide.secondary}
+        layout={projSettings.parallelLayout}
+        {line}
+        fontFamily={projSettings.fontFamily}
+        fontScale={projSettings.fontScale}
+        showReference={projSettings.showReference}
+        note={(isLive ? show.liveKind : show.source?.kind) === 'note'}
+      />
     {:else if !blackout && slide?.secondary}
       <div class="relative flex w-full justify-center">
         <ParallelVerse

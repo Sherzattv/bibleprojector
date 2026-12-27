@@ -12,7 +12,7 @@
   import type { PhoneActions } from '../actions.svelte'
   import Segments from './Segments.svelte'
 
-  /** Основные настройки вида: размер, фон, шрифт, второй перевод */
+  /** Основные настройки вида: размер, место текста, фон, шрифт, второй перевод */
   interface Props {
     actions: PhoneActions
     screen: ScreenInfo
@@ -42,6 +42,10 @@
     { value: 'on', label: 'Показывать' },
     { value: 'off', label: 'Скрыть' },
   ] as const
+  const PLACES = [
+    { value: 'full', label: 'По центру' },
+    { value: 'top', label: 'Сверху широко' },
+  ] as const
   const TRANSITIONS: Array<{ value: TransitionKind; label: string }> = [
     { value: 'fade', label: 'Плавно' },
     { value: 'blur', label: 'Из размытия' },
@@ -64,6 +68,19 @@
   <span class="w-14 text-center tabular-nums" aria-live="polite">{Math.round(projSettings.fontScale * 100)}%</span>
   <button class="{round} text-xl" aria-label="Крупнее" disabled={projSettings.fontScale >= 2} onclick={() => step(0.1)}>A</button>
 </div>
+
+<!-- Нижнюю треть включают на компьютере для трансляции — телефон её не сбивает -->
+{#if projSettings.layout !== 'lower-third'}
+  <div>
+    <div class={label}>Где текст: сверху его не закроют головы</div>
+    <Segments
+      label="Где текст"
+      options={PLACES}
+      value={projSettings.layout}
+      onchange={(layout) => projSettings.setOutput({ layout })}
+    />
+  </div>
+{/if}
 
 <div>
   <div class={label}>Фон</div>

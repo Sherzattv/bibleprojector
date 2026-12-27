@@ -327,3 +327,34 @@ test('перевод Библии переключается внизу вкла
   await library.getByRole('button', { name: 'Библия' }).click()
   await expect(library.getByRole('button', { name: /Жаратылыс/ })).toBeVisible()
 })
+
+test('вывод «Сверху»: стих и песня во всю ширину в верхней половине экрана', async ({ context, page }) => {
+  const screen = await context.newPage()
+  await screen.goto('/#display')
+  await page.bringToFront()
+  await page.getByRole('button', { name: 'Настройки проекции' }).click()
+  await page.getByLabel('Вывод').selectOption('top')
+  await page.keyboard.press('Escape')
+
+  const hall = screen.getByRole('main', { name: 'Экран проектора' })
+  const { width, height } = screen.viewportSize()!
+  const show = async (query: string, option: RegExp, text: string) => {
+    await page.getByPlaceholder('Стих, песня или текст…').fill(query)
+    await page.getByRole('option', { name: option }).click()
+    await page.getByRole('button', { name: /GO\s+Space/ }).click()
+    const shown = hall.locator('.text-balance').filter({ hasText: text })
+    await expect(shown).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Эфир' })).toContainText(text)
+    // Прошлый слайд ушёл — мерим только новый
+    await expect(hall.locator('.text-balance')).toHaveCount(1)
+    return (await shown.boundingBox())!
+  }
+
+  const verse = await show('ин 3 16', /От Иоанна 3:16\s+RST/, 'Ибо так возлюбил')
+  expect(verse.y).toBeLessThan(height * 0.1)
+  expect(verse.y + verse.height).toBeLessThan(height / 2)
+  expect(verse.width).toBeGreaterThan(width * 0.9)
+
+  const song = await show('1000 рук', /1000 рук\s+№ 579/, 'Слышу пенье цветов')
+  expect(song.y + song.height).toBeLessThan(height / 2)
+})
